@@ -621,6 +621,25 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 19px; 
   .primary-button { align-self: flex-end; }
 }
 
+@media (orientation: landscape) and (max-height: 540px) {
+  .stage { min-height: 0; }
+  .hud { top: 6px; left: 10px; right: 10px; grid-template-columns: minmax(0, 1fr) 54px minmax(0, 1fr); gap: 8px; }
+  .round-clock { height: 40px; border-width: 2px; box-shadow: inset 0 1px rgba(255,255,255,.35), 0 2px 0 #140e19, 0 0 10px #e6583488; }
+  .clock-label { font-size: 5.5px; letter-spacing: .06em; line-height: 1; }
+  .round-clock strong { font-size: 21px; line-height: .95; }
+  .pause-button { top: calc(100% + 3px); width: 92px; padding: 2px 4px; border-width: 1px; font-size: 8px; }
+  .fighter-heading { gap: 5px; margin-bottom: 2px; font-size: 11px; }
+  .player-tag { flex: 0 0 26px; height: 16px; border-width: 1px; font-size: 9px; }
+  .round-orbs { gap: 4px; margin-bottom: 2px; }
+  .round-orb { width: 9px; height: 9px; border-width: 1px; }
+  .health-track { height: 13px; border-width: 2px; }
+  .health-caption { margin-top: 2px; font-size: 7px; }
+  .super-row { gap: 5px; margin-top: 2px; }
+  .super-track { height: 6px; border-width: 1px; }
+  .super-percent { min-width: 22px; font-size: 7px; }
+  .super-badge { margin-top: 2px; padding: 1px 4px; font-size: 7.5px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .challenger-flash { animation: none; }
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
