@@ -9,6 +9,12 @@ import {
   createSculptedLimb,
   buildFighterModel,
   generateFighterTextures,
+  createFaceTexture,
+  setFighterExpression,
+  FIGHTER_EXPRESSIONS,
+  getFighterStyle,
+  renderFighterPortraitSurface,
+  drawFighterPortrait,
   updateGroundedRig,
   evaluateKickCurve,
   applyKickAnimation,
@@ -138,7 +144,7 @@ test("all 8 fighters have 16x16 sculpted heads, 7.5-heads-tall proportions, Near
       assert.equal(skullMesh.geometry.parameters.heightSegments, 16);
       assert.ok(skullMesh.material.map, `${definition.id} head mesh must have 128x128 face CanvasTexture`);
 
-      // Nose bridge vertex (u=0.5, v~0.46) should protrude forward past recessed eye socket (u=0.4375, v~0.57)
+      // Nose bridge vertex (u=0.5, v~0.42) should protrude forward past front-UV-projected eye socket (u=0.35, v~0.58)
       const hPos = skullMesh.geometry.attributes.position;
       const hUv = skullMesh.geometry.attributes.uv;
       let noseZ = -Infinity;
@@ -146,8 +152,8 @@ test("all 8 fighters have 16x16 sculpted heads, 7.5-heads-tall proportions, Near
       for (let i = 0; i < hPos.count; i += 1) {
         const u = hUv.getX(i);
         const v = hUv.getY(i);
-        if (Math.abs(u - 0.5) < 0.02 && v > 0.40 && v < 0.52) noseZ = Math.max(noseZ, hPos.getZ(i));
-        if (Math.abs(u - 0.4375) < 0.02 && v > 0.53 && v < 0.61) socketZ = Math.min(socketZ, hPos.getZ(i));
+        if (Math.abs(u - 0.5) < 0.02 && v > 0.36 && v < 0.52) noseZ = Math.max(noseZ, hPos.getZ(i));
+        if (Math.abs(u - 0.35) < 0.02 && v > 0.52 && v < 0.66) socketZ = Math.min(socketZ, hPos.getZ(i));
       }
       assert.ok(noseZ > socketZ + 0.02, `${definition.id} noseZ=${noseZ.toFixed(3)} should protrude past eye socketZ=${socketZ.toFixed(3)}`);
 
@@ -660,4 +666,69 @@ test("all kicks and punches drive accurately along +X toward the opponent with c
   assert.ok(axePeak.x >= 0.75 && axePeak.y >= 2.1, `axe kick apex should rise overhead toward +X, got (${axePeak.x.toFixed(2)}, ${axePeak.y.toFixed(2)})`);
   assert.ok(axeChop.x >= 1.00 && axeChop.y < axePeak.y - 0.55, `axe kick should chop downward into opponent, got (${axeChop.x.toFixed(2)}, ${axeChop.y.toFixed(2)})`);
   assert.ok(Math.abs(axeChop.z) <= 0.25, `axe kick chop should stay aligned along +X, got z=${axeChop.z.toFixed(2)}`);
+});
+
+test("dynamic combat expressions swap face textures cleanly and dispose without leaks", () => {
+  const ctx = createGamePoseContext();
+  const meloni = fighters.find((f) => f.id === "meloni");
+  const body = makePoseCombatant(meloni, 1);
+
+  assert.equal(body.expression, "neutral");
+  const neutralPixels = body.faceMesh.material.map.userData.pixels;
+
+  const pixelDiff = (a, b) => {
+    let diff = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) diff += 1;
+    }
+    return diff;
+  };
+
+  for (const expr of FIGHTER_EXPRESSIONS) {
+    if (expr === "neutral") continue;
+    assert.equal(setFighterExpression(body, expr), true, `should transition to ${expr}`);
+    assert.equal(body.expression, expr);
+    assert.equal(setFighterExpression(body, expr), false, "redundant switch should be a no-op");
+    const exprPixels = body.faceMesh.material.map.userData.pixels;
+    assert.ok(pixelDiff(neutralPixels, exprPixels) > 40, `${expr} face texture must visibly differ from neutral`);
+  }
+
+  const allFaceTex = Object.values(body.faceTextures);
+  assert.equal(allFaceTex.length, FIGHTER_EXPRESSIONS.length);
+  const disposed = new Set();
+  allFaceTex.forEach((tex) => tex.addEventListener("dispose", () => disposed.add(tex)));
+  ctx.disposeFighter(body);
+  assert.equal(disposed.size, allFaceTex.length, "all cached expression textures must dispose cleanly");
+});
+
+test("rebuilt roster uses 8 bespoke outfit archetypes and crisp distinct 96x112 arcade portraits", () => {
+  const archetypes = new Set(fighters.map((f) => getFighterStyle(f).archetype));
+  assert.equal(archetypes.size, 8, "every fighter should have a distinct outfit archetype");
+
+  const portraitHashes = new Set();
+  for (const fighter of fighters) {
+    const surf = renderFighterPortraitSurface(fighter);
+    assert.equal(surf.width, 96);
+    assert.equal(surf.height, 112);
+    assert.equal(surf.data.length, 96 * 112 * 4);
+    let checksum = 0;
+    for (let i = 0; i < surf.data.length; i += 17) {
+      checksum = (checksum * 31 + surf.data[i]) >>> 0;
+    }
+    portraitHashes.add(checksum);
+
+    let putCalled = false;
+    const mockCanvas = {
+      width: 96,
+      height: 112,
+      getContext: () => ({
+        imageSmoothingEnabled: true,
+        createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+        putImageData: () => { putCalled = true; }
+      })
+    };
+    drawFighterPortrait(mockCanvas, fighter);
+    assert.equal(putCalled, true, `${fighter.id} portrait should blit to canvas`);
+  }
+  assert.equal(portraitHashes.size, fighters.length, "all 8 portraits must render uniquely");
 });

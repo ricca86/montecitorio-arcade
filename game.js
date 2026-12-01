@@ -6,7 +6,17 @@ import { TournamentManager, VersusManager, difficultyForStage, formatTournamentT
 import { createComboInput, bufferInput, advanceInputClock, resolveComboInput, endComboAttack, clearComboInput } from "./combo.js";
 import { attackHeight, defenseOutcome, isCounterHit } from "./defense.js";
 import { InputManager, keyboardActions, gamepadActions } from "./input.js";
-import { buildFighterModel, updateGroundedRig, applyKickAnimation, isKickHitboxActive, setSpecialReadyGlow, createFaceTexture, computeAirborneModelOffset } from "./fighter-model.js";
+import {
+  buildFighterModel,
+  updateGroundedRig,
+  applyKickAnimation,
+  isKickHitboxActive,
+  setSpecialReadyGlow,
+  setFighterExpression,
+  drawFighterPortrait,
+  createFaceTexture,
+  computeAirborneModelOffset
+} from "./fighter-model.js";
 import { createArena } from "./arena.js";
 import { createAtmosphereRig, createDynamicCamera } from "./atmosphere.js";
 import {
@@ -520,6 +530,11 @@ function disposeFighter(combatant) {
       if (entry.map) maps.add(entry.map);
     }
   });
+  if (combatant.faceTextures) {
+    for (const tex of Object.values(combatant.faceTextures)) {
+      if (tex) maps.add(tex);
+    }
+  }
   geometries.forEach((g) => g.dispose());
   maps.forEach((m) => m.dispose());
   materials.forEach((m) => m.dispose());
@@ -599,59 +614,8 @@ function setStageMood(stage) {
 }
 
 function drawLadderPortrait(canvas, fighter) {
-  const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = fighter.color;
-  ctx.fillRect(0, 0, 96, 112);
-  ctx.fillStyle = "#25212b";
-  ctx.fillRect(0, 89, 96, 23);
-  ctx.fillStyle = fighter.suit;
-  ctx.beginPath();
-  ctx.moveTo(6, 112);
-  ctx.lineTo(13, 88);
-  ctx.lineTo(34, 79);
-  ctx.lineTo(62, 79);
-  ctx.lineTo(83, 88);
-  ctx.lineTo(90, 112);
-  ctx.fill();
-  ctx.fillStyle = "#f4eee2";
-  ctx.fillRect(40, 82, 16, 30);
-  ctx.fillStyle = fighter.tie;
-  ctx.fillRect(46, 83, 5, 29);
-  ctx.fillStyle = fighter.hair;
-  ctx.fillRect(19, 17, 58, 60);
-  if (fighter.wavyHair || fighter.id === "meloni") {
-    ctx.fillRect(15, 30, 12, 57);
-    ctx.fillRect(69, 30, 12, 57);
-  }
-  ctx.fillStyle = fighter.skin;
-  ctx.beginPath();
-  ctx.moveTo(24, 30);
-  ctx.lineTo(72, 30);
-  ctx.lineTo(70, 65);
-  ctx.lineTo(61, 78);
-  ctx.lineTo(35, 78);
-  ctx.lineTo(26, 65);
-  ctx.fill();
-  ctx.fillRect(19, 48, 7, 13);
-  ctx.fillRect(70, 48, 7, 13);
-  ctx.fillStyle = fighter.hair;
-  ctx.fillRect(22, 18, 52, 14);
-  ctx.fillRect(23, 28, fighter.id === "meloni" ? 29 : 18, 5);
-  if (fighter.slickHair) ctx.fillRect(30, 12, 38, 9);
-  const faceTexture = createFaceTexture(fighter);
-  if (faceTexture.image && typeof faceTexture.image.getContext === "function") {
-    ctx.drawImage(faceTexture.image, 36, 36, 56, 62, 26, 32, 44, 45);
-  }
-  faceTexture.dispose();
-  if (fighter.glasses) {
-    ctx.strokeStyle = "#201e25";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(30, 44, 13, 9);
-    ctx.strokeRect(53, 44, 13, 9);
-    ctx.fillStyle = "#201e25";
-    ctx.fillRect(43, 48, 10, 2);
+  if (typeof drawFighterPortrait === "function") {
+    drawFighterPortrait(canvas, fighter);
   }
 }
 
@@ -2441,6 +2405,16 @@ function poseFighter(combatant, dt, opponentBody = null) {
     const flutter = Math.sin(combatant.animationTime * 4 + pieceSide) * 0.025;
     springAccessory(piece, baseX - motionX * strength + flutter, baseZ - motionZ * strength + flutter, dt);
   }
+  if (typeof setFighterExpression === "function") {
+    const targetExpression = combatant.health <= 0
+      ? "ko"
+      : (combatant.reactionTime > 0 || combatant.airborne || combatant.landingTime > 0)
+        ? "hit"
+        : attack
+          ? "attack"
+          : "neutral";
+    setFighterExpression(combatant, targetExpression);
+  }
 }
 
 function updateCombatant(combatant, dt, opponentBody) {
@@ -2665,6 +2639,10 @@ function updateVictory(dt) {
   winner.airRotation *= Math.exp(-8 * dt);
   winner.reactionTime = Math.max(0, winner.reactionTime - dt);
   poseFighter(winner, dt);
+  if (typeof setFighterExpression === "function") {
+    setFighterExpression(winner, "victory");
+    setFighterExpression(loser, victory.reason === "knockout" ? "ko" : "hit");
+  }
   const celebration = Math.min(victory.time / 0.55, 1);
   const pump = Math.sin(victory.time * 5);
   winner.joints.rightShoulder.rotation.z = THREE.MathUtils.lerp(
