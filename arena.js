@@ -233,14 +233,44 @@ function createArcExtrusion(profile, startAngle, endAngle, arcSegments, centerZ)
   return geo;
 }
 
-function makeFlag(parent, x, y, z, colors, brassMat) {
-  addBox(parent, [0.04, 1.0, 0.04], [x, y + 0.45, z], brassMat);
+function makeFlag(parent, x, y, z, colors, brassMat, { name = "flag", euStars = false } = {}) {
+  const flagGroup = new THREE.Group();
+  flagGroup.name = name;
+  addBox(flagGroup, [0.04, 1.0, 0.04], [x, y + 0.45, z], brassMat);
   const finial = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.12, 6), brassMat);
   finial.position.set(x, y + 1.0, z);
-  parent.add(finial);
-  colors.forEach((color, index) => {
-    addBox(parent, [0.34, 0.27, 0.03], [x + 0.18, y + 0.78 - index * 0.27, z], makeMat(color, 0.8));
-  });
+  flagGroup.add(finial);
+
+  const flagHeight = 0.60;
+  const flagY = y + 0.62;
+  if (euStars) {
+    const blueCloth = addBox(flagGroup, [0.90, flagHeight, 0.03], [x + 0.47, flagY, z], makeMat("#1d469c", 0.78));
+    blueCloth.name = `${name}-field`;
+    const starMat = makeMat("#f5cf48", 0.42, 0.25);
+    const starRadius = 0.17;
+    for (let i = 0; i < 12; i += 1) {
+      const a = (i / 12) * Math.PI * 2;
+      const sx = x + 0.47 + Math.cos(a) * starRadius;
+      const sy = flagY + Math.sin(a) * starRadius;
+      addBox(flagGroup, [0.038, 0.038, 0.038], [sx, sy, z], starMat);
+    }
+  } else {
+    // Authentic vertical-band tricolor (Italian Tricolore: Green at hoist -> White center -> Red fly)
+    const bandW = 0.30;
+    colors.forEach((color, index) => {
+      const waveZ = index === 1 ? 0.015 : index === 2 ? -0.008 : 0.004;
+      const band = addBox(
+        flagGroup,
+        [bandW, flagHeight, 0.03],
+        [x + 0.17 + index * bandW, flagY, z + waveZ],
+        makeMat(color, 0.8),
+        [0, index === 1 ? 0.06 : index === 2 ? -0.08 : 0, 0]
+      );
+      band.name = `${name}-band-${index}`;
+    });
+  }
+  parent.add(flagGroup);
+  return flagGroup;
 }
 
 function createWoodenChair(woodMat, velvetMat) {
@@ -485,8 +515,8 @@ export function createArena(scene) {
   podium.add(presChair);
   arenaGroup.add(podium);
 
-  makeFlag(arenaGroup, -2.15, 2.25, -7.75, ["#17965d", "#f7f1e4", "#d94c4c"], brassMat);
-  makeFlag(arenaGroup, 2.15, 2.25, -7.75, ["#2757ac", "#efc74b", "#2757ac"], brassMat);
+  makeFlag(arenaGroup, -2.55, 2.25, -7.75, ["#009246", "#f7f1e4", "#ce2b37"], brassMat, { name: "italian-flag" });
+  makeFlag(arenaGroup, 1.75, 2.25, -7.75, ["#1d469c"], brassMat, { name: "eu-flag", euStars: true });
 
   // 3. 4 Ascending Tiers of Curved Red Velvet Benches (left & right hemicycle arcs)
   const centerZ = 0.2;

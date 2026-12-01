@@ -1975,11 +1975,19 @@ function makePropFlag(parent, x, y, z, colors) {
   });
   finial.position.set(x, y + 0.81, z);
   parent.add(finial);
+  // Authentic 3:2 Italian Tricolore: vertical bands side-by-side (Green at pole -> White middle -> Red fly)
+  const bandW = 0.17;
+  const flagH = 0.34;
   colors.forEach((color, index) => {
-    const waveZ = (index - 1) * 0.018;
-    addShadedBox(parent, [0.29, 0.21, 0.022], [x + 0.16, y + 0.62 - index * 0.21, z + waveZ], color, {
-      rotation: [0, (index % 2 ? 0.14 : -0.11), 0]
-    });
+    const waveZ = index === 1 ? 0.014 : index === 2 ? -0.008 : 0.003;
+    const band = addShadedBox(
+      parent,
+      [bandW, flagH, 0.022],
+      [x + 0.10 + index * bandW, y + 0.58, z + waveZ],
+      color,
+      { rotation: [0, index === 1 ? 0.10 : index === 2 ? -0.10 : 0.02, 0] }
+    );
+    band.name = `prop-flag-band-${index}`;
   });
 }
 
@@ -1988,6 +1996,7 @@ function createProp(hand, fighter) {
   prop.name = `${fighter.id}-prop`;
   prop.position.set(0, -0.045, 0.015);
   prop.rotation.z = -2.2;
+  prop.visible = false;
   hand.add(prop);
 
   switch (fighter.prop) {
@@ -2101,7 +2110,7 @@ function createProp(hand, fighter) {
       break;
     }
     default:
-      makePropFlag(prop, 0, 0, 0, ["#17965d", "#f7f1e4", "#d94c4c"]);
+      makePropFlag(prop, 0, 0, 0, ["#009246", "#f7f1e4", "#ce2b37"]);
   }
   return prop;
 }

@@ -38,6 +38,19 @@ test("createArena builds Montecitorio landmarks, Velario skylight, reflective sh
   assert.ok(arena.group.getObjectByName("banco-del-governo"));
   assert.ok(arena.group.getObjectByName("presidents-podium"));
   assert.ok(arena.group.getObjectByName("velario-skylight"));
+
+  // Italian flag must have 3 vertical stripes side-by-side (Green at hoist -> White -> Red), not horizontal bands
+  const italianFlag = arena.group.getObjectByName("italian-flag");
+  assert.ok(italianFlag, "chamber should display italian-flag");
+  const greenBand = italianFlag.getObjectByName("italian-flag-band-0");
+  const whiteBand = italianFlag.getObjectByName("italian-flag-band-1");
+  const redBand = italianFlag.getObjectByName("italian-flag-band-2");
+  assert.ok(greenBand && whiteBand && redBand);
+  assert.equal(greenBand.position.y, whiteBand.position.y);
+  assert.equal(whiteBand.position.y, redBand.position.y);
+  assert.ok(greenBand.position.x < whiteBand.position.x && whiteBand.position.x < redBand.position.x);
+  assert.ok(greenBand.material.color.g > greenBand.material.color.r, "hoist band must be green");
+  assert.ok(redBand.material.color.r > redBand.material.color.g, "fly band must be red");
   assert.equal(arena.props.length, 4);
 
   // Verify meshes have finite geometry & valid normals

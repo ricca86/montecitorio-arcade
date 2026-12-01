@@ -2163,6 +2163,8 @@ function poseFighter(combatant, dt, opponentBody = null) {
   if (joints.rightAnkle) joints.rightAnkle.rotation.set(0, 0, 0);
   combatant.model.position.set(0, 0, 0);
   combatant.prop.rotation.z = -2.2;
+  combatant.prop.visible = false;
+  combatant.prop.scale.setScalar(1);
 
   let support = "both";
   let lift = 0;
@@ -2276,6 +2278,11 @@ function poseFighter(combatant, dt, opponentBody = null) {
     }
 
     if (attack.special) {
+      const propScale = sampleKeyframes(progress, [
+        [0, 0.25], [0.09, 1.14], [0.16, 1], [0.85, 1], [1, 0.25]
+      ]);
+      combatant.prop.visible = true;
+      combatant.prop.scale.setScalar(propScale);
       switch (definition.id) {
         case "meloni":
           joints.leftShoulder.rotation.z = THREE.MathUtils.lerp(joints.leftShoulder.rotation.z - crouch * 0.4, 1.65, strike);
@@ -2639,6 +2646,18 @@ function updateVictory(dt) {
   winner.airRotation *= Math.exp(-8 * dt);
   winner.reactionTime = Math.max(0, winner.reactionTime - dt);
   poseFighter(winner, dt);
+  if (winner.prop) {
+    winner.prop.visible = true;
+    const t = clamp(victory.time / 0.24, 0, 1);
+    const winPropScale = t < 0.65
+      ? THREE.MathUtils.lerp(0.25, 1.12, t / 0.65)
+      : THREE.MathUtils.lerp(1.12, 1, (t - 0.65) / 0.35);
+    winner.prop.scale.setScalar(winPropScale);
+  }
+  if (loser.prop) {
+    loser.prop.visible = false;
+    loser.prop.scale.setScalar(1);
+  }
   if (typeof setFighterExpression === "function") {
     setFighterExpression(winner, "victory");
     setFighterExpression(loser, victory.reason === "knockout" ? "ko" : "hit");

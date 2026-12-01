@@ -732,3 +732,45 @@ test("rebuilt roster uses 8 bespoke outfit archetypes and crisp distinct 96x112 
   }
   assert.equal(portraitHashes.size, fighters.length, "all 8 portraits must render uniquely");
 });
+
+test("signature hand props stay hidden in normal combat and pop out only for Signature Moves and Victory", () => {
+  const ctx = createGamePoseContext();
+  const body = makePoseCombatant(fighters.find((f) => f.id === "salvini"), 1);
+
+  // Bare fists on build, idle, normal punches, kicks, and launchers
+  assert.equal(body.prop.visible, false, "prop should start hidden on build");
+  ctx.poseFighter(body, 0);
+  assert.equal(body.prop.visible, false, "prop should stay hidden in idle stance");
+
+  for (const normalAttack of [
+    { kind: "punch", limb: "leftPunch", windup: 0.08, duration: 0.33, age: 0.12 },
+    { kind: "kick", limb: "leftKick", windup: 0.11, duration: 0.38, age: 0.16 },
+    { kind: "launcher", limb: "rightPunch", windup: 0.14, duration: 0.44, age: 0.14 }
+  ]) {
+    body.attack = normalAttack;
+    ctx.poseFighter(body, 0);
+    assert.equal(body.prop.visible, false, `prop should stay hidden during ${normalAttack.kind}`);
+  }
+
+  // Pops in during Signature Move and vanishes cleanly once attack clears
+  const details = ctx.getSpecial(body);
+  const special = ctx.attackDefinition(body, details.kind, details);
+  body.attack = { ...special, age: special.windup };
+  ctx.poseFighter(body, 0);
+  assert.equal(body.prop.visible, true, "prop must appear during Signature Move");
+  assert.ok(body.prop.scale.x >= 0.9, `prop should scale to full size at impact, got ${body.prop.scale.x}`);
+
+  body.attack = null;
+  ctx.poseFighter(body, 0);
+  assert.equal(body.prop.visible, false, "prop must hide again once Signature Move ends");
+
+  // Meloni's Italian flag prop must use vertical bands side-by-side (Green at pole -> White -> Red)
+  const meloni = buildFighterModel(fighters.find((f) => f.id === "meloni"), 1);
+  const b0 = meloni.prop.getObjectByName("prop-flag-band-0");
+  const b1 = meloni.prop.getObjectByName("prop-flag-band-1");
+  const b2 = meloni.prop.getObjectByName("prop-flag-band-2");
+  assert.ok(b0 && b1 && b2, "Meloni flag should have 3 vertical Tricolore bands");
+  assert.equal(b0.position.y, b1.position.y);
+  assert.equal(b1.position.y, b2.position.y);
+  assert.ok(b0.position.x < b1.position.x && b1.position.x < b2.position.x, "bands must run outward from pole along X");
+});
