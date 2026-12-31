@@ -15,7 +15,9 @@ import {
   createHairTexture,
   createShirtTexture,
   createShoeTexture,
-  generateFighterTextures
+  generateFighterTextures,
+  clearTexturePixelCache,
+  getTexturePixelCacheStats
 } from "./character-textures.js";
 
 export {
@@ -35,7 +37,9 @@ export {
   createHairTexture,
   createShirtTexture,
   createShoeTexture,
-  generateFighterTextures
+  generateFighterTextures,
+  clearTexturePixelCache,
+  getTexturePixelCacheStats
 };
 
 const clamp = THREE.MathUtils.clamp;

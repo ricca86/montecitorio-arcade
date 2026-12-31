@@ -7,7 +7,7 @@ export function defenseOutcome(target, attack) {
   if (target.airborne || target.landingTime > 0) return "hit";
   if (!attack.projectile && !attack.special && target.dodgeTimer > 0) return "sidestep";
   const height = attackHeight(attack);
-  if (target.guardMode === "low" && height === "high") return "duck";
+  if ((target.guardMode === "low" || target.guardMode === "crouch") && height === "high") return "duck";
   if (!attack.projectile && target.parryTimer > 0 && !attack.unblockable) return "parry";
   if (attack.unblockable) return "hit";
   if (target.guardMode === "low" && height === "low") return "block";

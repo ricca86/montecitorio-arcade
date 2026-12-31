@@ -1,6 +1,8 @@
 export const SUPER_METER_START = 0;
 export const SUPER_METER_MAX = 100;
 export const SUPER_METER_COST = 100;
+export const GUARD_CANCEL_COST = 50;
+export const ROUND_METER_CARRYOVER = 0.5;
 
 export const SPECIAL_FRAME_DATA = {
   startupEnd: 0.38,
@@ -42,6 +44,28 @@ export function spendSuperMeter(combatant, cost = SUPER_METER_COST) {
   if (!canUseSpecial(combatant, cost)) return false;
   combatant.superMeter = clampMeter((combatant.superMeter ?? 0) - cost);
   return true;
+}
+
+export function carryOverSuperMeter(combatant) {
+  if (!combatant) return 0;
+  combatant.superMeter = Math.floor(clampMeter(combatant.superMeter ?? 0) * ROUND_METER_CARRYOVER);
+  return combatant.superMeter;
+}
+
+export function canGuardCancel(combatant) {
+  return Boolean(
+    combatant &&
+    (combatant.superMeter ?? 0) >= GUARD_CANCEL_COST &&
+    (combatant.blocking ||
+      (combatant.blockTimer || 0) > 0 ||
+      combatant.guardMode === "standing" ||
+      combatant.guardMode === "low")
+  );
+}
+
+export function spendGuardCancel(combatant) {
+  if (!canGuardCancel(combatant)) return false;
+  return spendSuperMeter(combatant, GUARD_CANCEL_COST);
 }
 
 /**

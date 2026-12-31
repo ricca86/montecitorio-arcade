@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#16121d">
     <title>Montecitorio: Floor Fight!</title>
-    <link rel="stylesheet" href="./style.css?v=11">
+    <link rel="stylesheet" href="./style.css?v=12">
   </head>
   <body>
     <main class="game-shell">
@@ -19,6 +19,9 @@
         </div>
         <div class="header-actions">
           <p class="edition">LIVE FROM THE CHAMBER <span>•</span> ROUND 1</p>
+          <button id="lang-toggle" class="music-toggle" type="button" aria-label="Language" aria-pressed="false">EN / IT</button>
+          <button id="shake-toggle" class="music-toggle" type="button" aria-label="Screen shake" aria-pressed="true">SHAKE: ON</button>
+          <button id="crt-toggle" class="music-toggle" type="button" aria-pressed="false">CRT: OFF</button>
           <button id="touch-toggle" class="music-toggle touch-toggle" type="button" aria-pressed="false">TOUCH PAD: OFF</button>
           <button id="sfx-toggle" class="music-toggle" type="button" aria-label="Sound effects" aria-pressed="true">SFX: On</button>
           <button id="music-toggle" class="music-toggle" type="button" aria-label="Background music" aria-pressed="false">Music: Off</button>
@@ -66,7 +69,20 @@
           <span>ROUND 1</span>
           <strong>ELEZIONI!</strong>
         </div>
+        <div id="super-freeze-banner" class="super-freeze-banner hidden" aria-hidden="true"></div>
+        <div id="training-hud" class="training-hud hidden" aria-label="Training mode HUD">
+          <div id="training-input-tape" class="training-input-tape" aria-live="polite"></div>
+          <div id="training-telemetry" class="training-telemetry" aria-live="polite">TRAINING LAB · READY</div>
+          <div class="training-controls">
+            <button id="training-dummy-btn" class="training-btn" type="button">DUMMY: STAND</button>
+            <button id="training-reset-btn" class="training-btn" type="button">RESET [TAB]</button>
+          </div>
+        </div>
         <div id="callout-layer" class="callout-layer" aria-hidden="true"></div>
+        <div id="hint-strip" class="hint-strip hidden" role="note" aria-label="Controls hint">
+          <span id="hint-strip-text">A/D WALK · W/S SIDESTEP · U/I/J/K ATTACK · H GRAB · L SPECIAL · ESC PAUSE</span>
+          <button id="hint-strip-dismiss" class="hint-dismiss" type="button" aria-label="Dismiss hint">✕</button>
+        </div>
         <div id="touch-controls" class="touch-controls hidden" aria-label="Touch arcade controls">
           <div class="touch-dpad">
             <button type="button" data-action="up" class="touch-up" aria-label="Sidestep in">▲<small>IN</small></button>
@@ -75,6 +91,8 @@
             <button type="button" data-action="down" class="touch-down" aria-label="Sidestep out or crouch">▼<small>OUT</small></button>
           </div>
           <div class="touch-attacks">
+            <button type="button" data-action="parry" class="touch-parry" aria-label="Parry">PARRY</button>
+            <button type="button" data-action="grab" class="touch-grab" aria-label="Grab">GRAB</button>
             <button type="button" data-action="launcher" class="touch-launch">LAUNCH</button>
             <button type="button" data-action="special" class="touch-special">SPECIAL</button>
             <button type="button" data-action="punchL" class="touch-lp" aria-label="Left punch">LP</button>
@@ -88,16 +106,42 @@
         <section id="select-screen" class="select-screen">
           <div class="select-panel">
             <div class="select-topline">
-              <span class="eyebrow">Choose your representative</span>
+              <span id="select-eyebrow" class="eyebrow">Choose your representative</span>
               <span class="select-count">01 / 08</span>
             </div>
             <div class="mode-switcher" role="tablist" aria-label="Game mode">
-              <button id="mode-arcade" class="mode-tab active" type="button" role="tab" aria-selected="true">[ 1P ARCADE LADDER ]</button>
-              <button id="mode-versus" class="mode-tab" type="button" role="tab" aria-selected="false">[ 2P LOCAL VERSUS ]</button>
+              <button id="mode-arcade" class="mode-tab active" type="button" role="tab" aria-selected="true">[ 1P ARCADE ]</button>
+              <button id="mode-quick" class="mode-tab" type="button" role="tab" aria-selected="false">[ QUICK MATCH ]</button>
+              <button id="mode-survival" class="mode-tab" type="button" role="tab" aria-selected="false">[ SURVIVAL ]</button>
+              <button id="mode-training" class="mode-tab" type="button" role="tab" aria-selected="false">[ TRAINING ]</button>
+              <button id="mode-versus" class="mode-tab" type="button" role="tab" aria-selected="false">[ 2P VERSUS ]</button>
             </div>
-            <h2>Select your <em>fighter</em></h2>
+            <h2 id="select-heading">Select your <em>fighter</em></h2>
+            <div id="match-options-row" class="match-options-row">
+              <div id="difficulty-select" class="option-group hidden" role="radiogroup" aria-label="CPU Difficulty">
+                <span id="difficulty-label" class="mood-label">DIFFICULTY</span>
+                <button type="button" class="mood-chip" data-difficulty="easy" role="radio" aria-checked="false">EASY</button>
+                <button type="button" class="mood-chip active" data-difficulty="normal" role="radio" aria-checked="true">NORMAL</button>
+                <button type="button" class="mood-chip" data-difficulty="hard" role="radio" aria-checked="false">HARD</button>
+                <button type="button" class="mood-chip" data-difficulty="chigi" role="radio" aria-checked="false">CHIGI</button>
+              </div>
+              <div id="arcade-options-row" class="option-group">
+                <button id="shuffle-ladder-toggle" type="button" class="mood-chip" aria-pressed="false">SHUFFLE LADDER: OFF</button>
+              </div>
+              <div id="versus-rules-row" class="option-group hidden">
+                <span class="mood-label">ROUNDS</span>
+                <button type="button" class="mood-chip active" data-rounds="2" aria-pressed="true">BO3</button>
+                <button type="button" class="mood-chip" data-rounds="3" aria-pressed="false">BO5</button>
+                <span class="mood-label">TIME</span>
+                <button type="button" class="mood-chip active" data-timer="60" aria-pressed="true">60</button>
+                <button type="button" class="mood-chip" data-timer="99" aria-pressed="false">99</button>
+                <button type="button" class="mood-chip" data-timer="Infinity" aria-pressed="false">∞</button>
+                <span id="versus-session-score" class="session-score-badge">SESSION 1P 0 – 0 2P</span>
+              </div>
+              <button id="random-fighter-button" class="mood-chip random-chip" type="button" title="Random Fighter">? RANDOM</button>
+            </div>
             <div id="versus-mood-row" class="versus-mood-row hidden" role="radiogroup" aria-label="Arena lighting">
-              <span class="mood-label">CHAMBER TIME</span>
+              <span id="mood-chamber-label" class="mood-label">CHAMBER TIME</span>
               <button type="button" class="mood-chip active" data-mood="0" role="radio" aria-checked="true">Morning</button>
               <button type="button" class="mood-chip" data-mood="3" role="radio" aria-checked="false">Afternoon</button>
               <button type="button" class="mood-chip" data-mood="6" role="radio" aria-checked="false">Midnight</button>
@@ -136,6 +180,7 @@
                 <figure><canvas id="ladder-opponent-portrait" width="96" height="112" aria-hidden="true"></canvas><figcaption id="ladder-opponent-name"></figcaption></figure>
               </div>
               <p id="ladder-summary"></p>
+              <p id="ladder-banter" class="pre-fight-banter hidden" aria-live="polite"></p>
               <button id="next-stage-button" class="primary-button">Fight now <span aria-hidden="true">↗</span></button>
               <button id="change-fighter-button" class="secondary-button" type="button">← CHANGE FIGHTER</button>
               <p class="ladder-hint">AUTO-ADVANCE IN 3 SECONDS · ENTER / SPACE</p>
@@ -153,6 +198,7 @@
               <figure><canvas id="vs-opponent-portrait" width="96" height="112" aria-hidden="true"></canvas><figcaption id="vs-opponent-name"></figcaption></figure>
             </div>
             <p id="vs-mirror-note" class="versus-mirror-note">BEST OF 3 ROUNDS · FIRST TO 2 WINS</p>
+            <p id="vs-banter" class="pre-fight-banter hidden" aria-live="polite"></p>
           </div>
         </section>
 
@@ -172,6 +218,7 @@
             <h2 id="result-title">NUOVO PREMIER!</h2>
             <strong id="result-subtitle" class="champion-subtitle">LANDSLIDE VICTORY!</strong>
             <blockquote id="result-quote" class="victory-quote hidden" aria-live="polite"></blockquote>
+            <p id="result-quote-translation" class="victory-quote-translation hidden" aria-live="polite"></p>
             <p id="result-copy"></p>
             <div class="result-actions">
               <button id="rematch-button" class="primary-button">Play again <span aria-hidden="true">↗</span></button>
@@ -192,6 +239,12 @@
                 <p id="pause-signature"></p>
               </div>
             </header>
+            <div id="pause-keybinds-row" class="pause-keybinds-row" role="group" aria-label="1P Keybind Presets">
+              <span id="pause-keybinds-label" class="mood-label">CONTROLS PRESET</span>
+              <button type="button" class="mood-chip active" data-preset="default" aria-pressed="true">WASD + UIJK</button>
+              <button type="button" class="mood-chip" data-preset="arrows" aria-pressed="false">ARROWS + ZXCV</button>
+              <button type="button" class="mood-chip" data-preset="compact" aria-pressed="false">WASD + JKL;</button>
+            </div>
             <div class="pause-lists">
               <section aria-labelledby="controls-title">
                 <h3 id="controls-title">UNIVERSAL CONTROLS</h3>
@@ -230,7 +283,7 @@
 
       <p class="disclaimer">A playful work of political satire. No actual parliamentary procedure was harmed.</p>
     </main>
-    <script id="game-module" type="module" src="./game.js?v=11"></script>
+    <script id="game-module" type="module" src="./game.js?v=12"></script>
     <script>
       function showStartupError() {
         document.querySelector("#engine-error").classList.remove("hidden");

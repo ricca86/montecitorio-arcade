@@ -513,6 +513,27 @@ export function createArena(scene) {
   presChair.position.set(0, 0.34, -0.66);
   presChair.scale.set(1.2, 1.35, 1.15);
   podium.add(presChair);
+
+  // Low-poly Presiding Officer silhouette seated behind the President's rostrum
+  const presidingOfficer = new THREE.Group();
+  presidingOfficer.name = "presiding-officer";
+  presidingOfficer.position.set(0, 1.02, -0.44);
+  const officerSuitMat = makeMat("#1e2433", 0.72, 0.08);
+  const officerShirtMat = makeMat("#ece6d8", 0.85, 0.02);
+  const officerTieMat = makeMat("#7f1f2b", 0.65, 0.05);
+  const officerSkinMat = makeMat("#dfc0a4", 0.76, 0.02);
+  const officerHairMat = makeMat("#cfd3db", 0.72, 0.05);
+  addBox(presidingOfficer, [0.54, 0.66, 0.28], [0, 0.44, 0], officerSuitMat);
+  addBox(presidingOfficer, [0.68, 0.22, 0.26], [0, 0.66, 0], officerSuitMat);
+  addBox(presidingOfficer, [0.16, 0.30, 0.04], [0, 0.56, 0.14], officerShirtMat);
+  addBox(presidingOfficer, [0.06, 0.24, 0.05], [0, 0.52, 0.155], officerTieMat);
+  const officerHead = new THREE.Group();
+  officerHead.position.set(0, 0.96, 0.02);
+  addBox(officerHead, [0.24, 0.28, 0.24], [0, 0, 0], officerSkinMat);
+  addBox(officerHead, [0.26, 0.11, 0.26], [0, 0.13, -0.01], officerHairMat);
+  presidingOfficer.add(officerHead);
+  podium.add(presidingOfficer);
+
   arenaGroup.add(podium);
 
   makeFlag(arenaGroup, -2.55, 2.25, -7.75, ["#009246", "#f7f1e4", "#ce2b37"], brassMat, { name: "italian-flag" });
@@ -602,6 +623,162 @@ export function createArena(scene) {
       arenaGroup.add(backMesh);
     }
   }
+
+  // 3b. Instanced Parliamentary Crowd (~48 low-poly PS1 deputies across all 4 tiers, 2 draw calls)
+  const deputiesPerTierWing = [5, 6, 6, 7]; // 24 per wing * 2 wings = 48 deputies
+  const suitPalette = [
+    "#263044", "#303a50", "#3d3a48", "#4d3844", "#2a3e3d",
+    "#3a475c", "#50463d", "#2c283a", "#5a323c", "#374656"
+  ];
+  const skinPalette = [
+    "#f2cdb0", "#e7b997", "#d9a582", "#c8906d", "#efbfa0", "#b8815e"
+  ];
+  const deputies = [];
+  for (let tier = 0; tier < 4; tier += 1) {
+    const rSeat = 8.15 + tier * 1.02 + 0.48;
+    const ySeat = 0.12 + tier * 0.34 + 0.34;
+    const countInWing = deputiesPerTierWing[tier];
+    for (let wing = 0; wing < arcSpan.length; wing += 1) {
+      const [aStart, aEnd] = arcSpan[wing];
+      const pad = 0.08;
+      for (let idx = 0; idx < countInWing; idx += 1) {
+        const frac = countInWing === 1 ? 0.5 : idx / (countInWing - 1);
+        const angle = aStart + pad + (aEnd - aStart - pad * 2) * frac;
+        const seed = deputies.length * 1.6180339 + tier * 0.73 + wing * 2.1;
+        const heightJitter = 0.94 + ((deputies.length * 7) % 11) * 0.012;
+        deputies.push({
+          x: Math.sin(angle) * rSeat,
+          y: ySeat,
+          z: -Math.cos(angle) * rSeat + centerZ,
+          rotY: -angle,
+          phase: seed,
+          heightScale: heightJitter,
+          suitColor: suitPalette[(deputies.length * 3 + tier) % suitPalette.length],
+          skinColor: skinPalette[(deputies.length * 5 + wing) % skinPalette.length]
+        });
+      }
+    }
+  }
+
+  const deputyCount = deputies.length;
+  const crowdTorsoGeo = new THREE.BoxGeometry(0.42, 0.56, 0.26);
+  const crowdTorsoMat = new THREE.MeshStandardMaterial({
+    color: "#ffffff",
+    roughness: 0.80,
+    metalness: 0.05
+  });
+  const crowdTorsos = new THREE.InstancedMesh(crowdTorsoGeo, crowdTorsoMat, deputyCount);
+  crowdTorsos.name = "crowd-torsos";
+  crowdTorsos.castShadow = false;
+  crowdTorsos.receiveShadow = true;
+
+  const crowdHeadGeo = new THREE.BoxGeometry(0.22, 0.24, 0.22);
+  const crowdHeadMat = new THREE.MeshStandardMaterial({
+    color: "#ffffff",
+    roughness: 0.76,
+    metalness: 0.02
+  });
+  const crowdHeads = new THREE.InstancedMesh(crowdHeadGeo, crowdHeadMat, deputyCount);
+  crowdHeads.name = "crowd-heads";
+  crowdHeads.castShadow = false;
+  crowdHeads.receiveShadow = true;
+
+  const _crowdDummy = new THREE.Object3D();
+  const _crowdColor = new THREE.Color();
+  for (let i = 0; i < deputyCount; i += 1) {
+    const d = deputies[i];
+    _crowdColor.set(d.suitColor);
+    crowdTorsos.setColorAt(i, _crowdColor);
+    _crowdColor.set(d.skinColor);
+    crowdHeads.setColorAt(i, _crowdColor);
+  }
+  if (crowdTorsos.instanceColor) crowdTorsos.instanceColor.needsUpdate = true;
+  if (crowdHeads.instanceColor) crowdHeads.instanceColor.needsUpdate = true;
+
+  arenaGroup.add(crowdTorsos, crowdHeads);
+
+  let crowdTime = 0;
+  const crowdReaction = { level: "neutral", timer: 0, duration: 1 };
+  const reactionRank = { neutral: 0, cheer: 1, gasp: 2, uproar: 3 };
+
+  function updateCrowdMatrices(dt) {
+    crowdTime += dt;
+    if (crowdReaction.timer > 0) {
+      crowdReaction.timer = Math.max(0, crowdReaction.timer - dt);
+      if (crowdReaction.timer <= 0) {
+        crowdReaction.level = "neutral";
+      }
+    }
+
+    const level = crowdReaction.level;
+    const strength = crowdReaction.timer > 0
+      ? clamp(crowdReaction.timer / Math.min(crowdReaction.duration * 0.4, 0.45), 0, 1)
+      : 0;
+
+    for (let i = 0; i < deputyCount; i += 1) {
+      const d = deputies[i];
+      let lift = Math.sin(crowdTime * 2.1 + d.phase) * 0.024;
+      let leanX = Math.sin(crowdTime * 1.4 + d.phase) * 0.03;
+      let swayZ = Math.cos(crowdTime * 1.7 + d.phase) * 0.025;
+      let headNod = Math.sin(crowdTime * 2.6 + d.phase * 1.3) * 0.05;
+
+      if (level === "cheer") {
+        const hop = Math.abs(Math.sin(crowdTime * 9.5 + d.phase * 1.3));
+        lift += (0.06 + hop * 0.22) * strength;
+        swayZ += Math.sin(crowdTime * 7.5 + d.phase) * 0.14 * strength;
+        headNod += Math.sin(crowdTime * 11 + d.phase) * 0.14 * strength;
+      } else if (level === "gasp") {
+        const recoil = 0.65 + 0.35 * Math.sin(crowdTime * 14 + d.phase);
+        lift += 0.16 * recoil * strength;
+        leanX -= 0.20 * strength;
+        headNod -= 0.18 * strength;
+      } else if (level === "uproar") {
+        const jump = Math.abs(Math.sin(crowdTime * 13.5 + d.phase * 1.7));
+        lift += (0.28 + jump * 0.26) * strength;
+        swayZ += Math.sin(crowdTime * 11.5 + d.phase * 2.1) * 0.20 * strength;
+        leanX += Math.cos(crowdTime * 9.0 + d.phase) * 0.12 * strength;
+        headNod += Math.sin(crowdTime * 15 + d.phase) * 0.20 * strength;
+      }
+
+      const torsoY = d.y + 0.28 * d.heightScale + lift;
+      _crowdDummy.position.set(d.x, torsoY, d.z);
+      _crowdDummy.rotation.set(leanX, d.rotY, swayZ);
+      _crowdDummy.scale.set(1, d.heightScale, 1);
+      _crowdDummy.updateMatrix();
+      crowdTorsos.setMatrixAt(i, _crowdDummy.matrix);
+
+      const headY = torsoY + 0.42 * d.heightScale;
+      _crowdDummy.position.set(d.x, headY, d.z);
+      _crowdDummy.rotation.set(leanX + headNod, d.rotY, swayZ * 0.7);
+      _crowdDummy.scale.set(1, 1, 1);
+      _crowdDummy.updateMatrix();
+      crowdHeads.setMatrixAt(i, _crowdDummy.matrix);
+    }
+
+    crowdTorsos.instanceMatrix.needsUpdate = true;
+    crowdHeads.instanceMatrix.needsUpdate = true;
+
+    // Subtle Presiding Officer reaction
+    presidingOfficer.position.y = 1.02 + Math.sin(crowdTime * 1.8) * 0.014 + (level === "uproar" ? 0.08 * strength : 0);
+    officerHead.rotation.y = level === "uproar"
+      ? Math.sin(crowdTime * 12) * 0.28 * strength
+      : Math.sin(crowdTime * 0.9) * 0.12;
+    officerHead.rotation.x = level === "gasp" ? -0.14 * strength : Math.sin(crowdTime * 1.8) * 0.04;
+  }
+
+  function triggerCrowdReaction(level = "cheer", duration = 1.4) {
+    const normalized = level === "uproar" || level === "gasp" || level === "cheer" ? level : "cheer";
+    const dur = Math.max(0.15, Number.isFinite(duration) ? duration : 1.4);
+    const currentRank = crowdReaction.timer > 0 ? (reactionRank[crowdReaction.level] || 0) : 0;
+    const nextRank = reactionRank[normalized] || 1;
+    if (nextRank < currentRank) return;
+    crowdReaction.level = normalized;
+    crowdReaction.duration = dur;
+    crowdReaction.timer = dur;
+  }
+
+  // Initialize crowd transforms immediately at creation time
+  updateCrowdMatrices(0);
 
   // Curved hemicycle chamber wall, warm wood wainscoting & fluted marble pilasters
   const wallGeo = createArcExtrusion(
@@ -756,7 +933,8 @@ export function createArena(scene) {
     }
   }
 
-  function update(dt, combatants, onBallotBurst) {
+  function update(dt, combatants, onBallotBurst, onPropImpact) {
+    updateCrowdMatrices(dt || 0);
     for (const p of props) {
       p.hitCooldown = Math.max(0, p.hitCooldown - dt);
 
@@ -786,6 +964,9 @@ export function createArena(scene) {
                     pushDir
                   );
                 }
+              }
+              if (typeof onPropImpact === "function") {
+                onPropImpact(c, p);
               }
             } else {
               p.state = "rattling";
@@ -845,15 +1026,28 @@ export function createArena(scene) {
   function dispose() {
     scene.remove(arenaGroup);
     const mats = new Set();
+    const geos = new Set();
     arenaGroup.traverse((obj) => {
       if (!obj.isMesh) return;
-      obj.geometry.dispose();
+      if (obj.geometry) geos.add(obj.geometry);
       const mList = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const m of mList) mats.add(m);
     });
+    crowdTorsos.dispose?.();
+    crowdHeads.dispose?.();
+    geos.forEach((g) => g.dispose());
     mats.forEach((m) => m.dispose());
     textures.forEach((t) => t.dispose());
   }
 
-  return { group: arenaGroup, props, update, resetProps, setLightingMood, dispose };
+  return {
+    group: arenaGroup,
+    props,
+    crowd: { count: deputyCount, torsos: crowdTorsos, heads: crowdHeads },
+    triggerCrowdReaction,
+    update,
+    resetProps,
+    setLightingMood,
+    dispose
+  };
 }

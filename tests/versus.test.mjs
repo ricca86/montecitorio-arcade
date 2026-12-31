@@ -4,7 +4,20 @@ import test from "node:test";
 import vm from "node:vm";
 import * as THREE from "../vendor/three/three.module.min.js";
 import { fighters } from "../fighters.js";
-import { VersusManager, TournamentManager, difficultyForStage, formatTournamentTime } from "../tournament.js";
+import {
+  VersusManager,
+  TournamentManager,
+  QuickMatchManager,
+  SurvivalManager,
+  DIFFICULTY_PRESETS,
+  difficultyForPreset,
+  difficultyForStage,
+  formatTournamentTime,
+  SURVIVAL_HEAL_AMOUNT
+} from "../tournament.js";
+import * as training from "../training.js";
+import * as i18n from "../i18n.js";
+import * as keybinds from "../keybinds.js";
 import * as combo from "../combo.js";
 import * as defense from "../defense.js";
 import * as input from "../input.js";
@@ -12,7 +25,15 @@ import * as fighterModel from "../fighter-model.js";
 import * as arenaMod from "../arena.js";
 import * as atmosphereMod from "../atmosphere.js";
 import * as superMeter from "../super-meter.js";
-import { getWinQuote, startQuoteTypewriter } from "../win-quotes.js";
+import * as combatExtras from "../combat-extras.js";
+import * as vfxExtras from "../vfx-extras.js";
+import {
+  getWinQuote,
+  getDirectedWinQuote,
+  getPreFightBanter,
+  getWinQuoteTranslation,
+  startQuoteTypewriter
+} from "../win-quotes.js";
 
 const gameJs = await readFile(new URL("../game.js", import.meta.url), "utf8");
 
@@ -114,8 +135,12 @@ test("2P Local Versus mode switches UI, locks dual cursors, routes P2 controls, 
   };
   const intervals = [];
   const ctx = vm.createContext({
-    THREE: MockTHREE, fighters, sound, getWinQuote, startQuoteTypewriter, TournamentManager, VersusManager, difficultyForStage, formatTournamentTime,
-    ...combo, ...defense, ...input, ...fighterModel, ...arenaMod, ...atmosphereMod, ...superMeter,
+    THREE: MockTHREE, fighters, sound,
+    getWinQuote, getDirectedWinQuote, getPreFightBanter, getWinQuoteTranslation, startQuoteTypewriter,
+    TournamentManager, VersusManager, QuickMatchManager, SurvivalManager,
+    DIFFICULTY_PRESETS, difficultyForPreset, difficultyForStage, formatTournamentTime, SURVIVAL_HEAL_AMOUNT,
+    ...training, ...i18n, ...keybinds,
+    ...combo, ...defense, ...input, ...fighterModel, ...arenaMod, ...atmosphereMod, ...superMeter, ...combatExtras, ...vfxExtras,
     document: doc,
     window: {
       devicePixelRatio: 1, innerHeight: 720, innerWidth: 1280,

@@ -2,11 +2,12 @@ export const keyboardActions = {
   a: "left", arrowleft: "left", d: "right", arrowright: "right",
   w: "up", arrowup: "up", s: "down", arrowdown: "down", shift: "guard",
   u: "punchL", i: "punchR", j: "kickL", k: "kickR", l: "special",
+  h: "grab",
   escape: "pause", p: "pause"
 };
 
 // Disjoint split keyboard layout for 2P Local Versus on a single keyboard:
-// P1 (Left side): A/D walk, W/S sidestep/crouch, F/G/C/V limbs, R special, T or S+G launcher
+// P1 (Left side): A/D walk, W/S sidestep/crouch, F/G/C/V limbs, E grab, R special, T or S+G launcher
 export const p1VersusKeyboardActions = {
   a: "left",
   d: "right",
@@ -17,12 +18,13 @@ export const p1VersusKeyboardActions = {
   g: "punchR",
   c: "kickL",
   v: "kickR",
+  e: "grab",
   r: "special",
   t: "launcher"
 };
 
 // P2 (Right side + Numpad): Arrows walk/sidestep/crouch, J/K/N/M (or Numpad 4/5/1/2) limbs,
-// L/Numpad6 special, O or ArrowDown+K launcher
+// I/Numpad9 grab, L/Numpad6 special, O or ArrowDown+K launcher
 export const p2VersusKeyboardActions = {
   arrowleft: "left",
   arrowright: "right",
@@ -38,6 +40,8 @@ export const p2VersusKeyboardActions = {
   numpad1: "kickL",
   m: "kickR",
   numpad2: "kickR",
+  i: "grab",
+  numpad9: "grab",
   l: "special",
   numpad6: "special",
   o: "launcher",
@@ -83,7 +87,7 @@ export function gamepadActions(gamepad) {
     up: button(12) || y < -0.25,
     down: button(13) || y > 0.25,
     punchL: button(2), punchR: button(3), kickL: button(0), kickR: button(1),
-    parry: button(4), launcher: button(5), special: button(7), pause: button(9)
+    parry: button(4), launcher: button(5), grab: button(6), special: button(7), pause: button(9)
   };
 }
 
@@ -97,6 +101,25 @@ export class InputManager {
     this.p2Input = new InputState();
     this.mode = mode === "versus" ? "versus" : "arcade";
     this.singlePadSlot = singlePadSlot === 1 ? 1 : 2;
+    this.custom1PActions = null;
+  }
+
+  setCustom1PBindings(actionMap) {
+    if (actionMap && typeof actionMap === "object") {
+      const normalized = {};
+      for (const [k, v] of Object.entries(actionMap)) {
+        if (k && v) normalized[String(k).toLowerCase()] = v;
+      }
+      this.custom1PActions = normalized;
+    } else {
+      this.custom1PActions = null;
+    }
+    this.clear();
+  }
+
+  resetCustom1PBindings() {
+    this.custom1PActions = null;
+    this.clear();
   }
 
   setMode(mode) {
@@ -139,8 +162,10 @@ export class InputManager {
     const code = event.code ? event.code.toLowerCase() : "";
     const key = event.key ? event.key.toLowerCase() : "";
     if (this.mode !== "versus") {
-      const action = keyboardActions[key] || null;
-      return action ? { slot: 1, action, token: key } : null;
+      const map = this.custom1PActions || keyboardActions;
+      if (map[key]) return { slot: 1, action: map[key], token: key };
+      if (code && map[code]) return { slot: 1, action: map[code], token: code };
+      return null;
     }
     if (p2VersusKeyboardActions[code]) {
       return { slot: 2, action: p2VersusKeyboardActions[code], token: code };

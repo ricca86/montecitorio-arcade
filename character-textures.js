@@ -5,6 +5,72 @@ const clamp = THREE.MathUtils.clamp;
 
 export const FIGHTER_EXPRESSIONS = ["neutral", "attack", "hit", "victory", "ko"];
 
+const texturePixelCache = new Map();
+let textureCacheHits = 0;
+let textureCacheMisses = 0;
+
+function createCanvasTextureFromBuffer(entry, repeat = null) {
+  const { width, height, pixels } = entry;
+  let canvas;
+  if (typeof document !== "undefined" && typeof document.createElement === "function") {
+    canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      const img = ctx.createImageData(width, height);
+      img.data.set(pixels);
+      ctx.putImageData(img, 0, 0);
+    }
+  } else {
+    canvas = { width, height, data: pixels };
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.magFilter = THREE.NearestFilter;
+  texture.minFilter = THREE.NearestFilter;
+  texture.generateMipmaps = false;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  if (Array.isArray(repeat) && repeat.length >= 2) {
+    texture.repeat.set(repeat[0], repeat[1]);
+  }
+  texture.userData.pixels = pixels;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function getCachedPixelTexture(cacheKey, buildSurface) {
+  let entry = texturePixelCache.get(cacheKey);
+  if (entry) {
+    textureCacheHits += 1;
+  } else {
+    textureCacheMisses += 1;
+    const surf = buildSurface();
+    entry = {
+      width: surf.width,
+      height: surf.height,
+      pixels: surf.data
+    };
+    texturePixelCache.set(cacheKey, entry);
+  }
+  return createCanvasTextureFromBuffer(entry);
+}
+
+export function clearTexturePixelCache() {
+  texturePixelCache.clear();
+  textureCacheHits = 0;
+  textureCacheMisses = 0;
+}
+
+export function getTexturePixelCacheStats() {
+  return {
+    size: texturePixelCache.size,
+    hits: textureCacheHits,
+    misses: textureCacheMisses
+  };
+}
+
 // Authentic 4x4 PS1 ordered Bayer dither matrix normalized to [-0.47, +0.47]
 const BAYER_4X4 = [
   [0, 8, 2, 10],
@@ -244,6 +310,8 @@ export function getFighterStyle(definition) {
  * - Chin / beard: y = 98..120
  */
 export function createFaceTexture(definition, expression = "neutral") {
+  const cacheKey = `face|${definition.id ?? ""}|${definition.skin ?? ""}|${definition.hair ?? ""}|${definition.beard ? 1 : 0}|${expression}`;
+  return getCachedPixelTexture(cacheKey, () => {
   const surf = new PixelSurface(128, 128);
   const style = getFighterStyle(definition);
   const id = definition.id;
@@ -747,10 +815,14 @@ export function createFaceTexture(definition, expression = "neutral") {
     }
   }
 
-  return surf.toCanvasTexture();
+  return surf;
+  });
 }
 
 export function createSuitTexture(suitColor, accentColor, options = {}) {
+  const pinstripe = options.pinstripe !== false;
+  const cacheKey = `suit|${suitColor ?? ""}|${accentColor ?? ""}|${options.buttonColor ?? ""}|${pinstripe ? 1 : 0}|${options.buttons ? 1 : 0}|${options.doubleBreasted ? 1 : 0}`;
+  return getCachedPixelTexture(cacheKey, () => {
   const surf = new PixelSurface(128, 128);
   const base = hexToRgb(suitColor);
   const dark = scaleRgb(base, 0.74);
@@ -759,7 +831,6 @@ export function createSuitTexture(suitColor, accentColor, options = {}) {
   const sheen = scaleRgb(base, 1.14, 8, 8, 10);
   const btnCol = options.buttonColor ? hexToRgb(options.buttonColor) : [26, 24, 30];
   const btnHi = scaleRgb(btnCol, 1.7, 36, 36, 36);
-  const pinstripe = options.pinstripe !== false;
 
   surf.fill(base);
   for (let y = 0; y < 128; y += 1) {
@@ -807,10 +878,13 @@ export function createSuitTexture(suitColor, accentColor, options = {}) {
     surf.drawSegment(0, 124, 127, 124, 0.9, acc, 0.40);
   }
 
-  return surf.toCanvasTexture();
+  return surf;
+  });
 }
 
 export function createFelpaTexture(baseColor, trimColor = "#1b4478", options = {}) {
+  const cacheKey = `felpa|${baseColor ?? ""}|${trimColor ?? ""}|${options.frontZip ? 1 : 0}`;
+  return getCachedPixelTexture(cacheKey, () => {
   const surf = new PixelSurface(128, 128);
   const base = hexToRgb(baseColor);
   const dark = scaleRgb(base, 0.76);
@@ -857,10 +931,13 @@ export function createFelpaTexture(baseColor, trimColor = "#1b4478", options = {
     surf.fillRect(44, 42, 8, 4, trim, 0.92);
   }
 
-  return surf.toCanvasTexture();
+  return surf;
+  });
 }
 
 export function createCorduroyTexture(baseColor, accentColor = null) {
+  const cacheKey = `corduroy|${baseColor ?? ""}|${accentColor ?? ""}`;
+  return getCachedPixelTexture(cacheKey, () => {
   const surf = new PixelSurface(128, 128);
   const base = hexToRgb(baseColor);
   const waleLight = scaleRgb(base, 1.18, 6, 8, 4);
@@ -884,10 +961,13 @@ export function createCorduroyTexture(baseColor, accentColor = null) {
       surf.blendPixel(63, by - 1, [164, 134, 96], 0.92);
     }
   }
-  return surf.toCanvasTexture();
+  return surf;
+  });
 }
 
 export function createScarfTexture(mainColor, accentColor) {
+  const cacheKey = `scarf|${mainColor ?? ""}|${accentColor ?? ""}`;
+  return getCachedPixelTexture(cacheKey, () => {
   const surf = new PixelSurface(128, 128);
   const base = hexToRgb(mainColor);
   const dark = scaleRgb(base, 0.72);
@@ -904,10 +984,13 @@ export function createScarfTexture(mainColor, accentColor) {
       if (x % 4 === 0) surf.blendPixel(x, y, dark, 0.22);
     }
   }
-  return surf.toCanvasTexture();
+  return surf;
+  });
 }
 
 export function createTieTexture(tieColor, accentColor, pattern = "regimental") {
+  const cacheKey = `tie|${tieColor ?? ""}|${accentColor ?? ""}|${pattern}`;
+  return getCachedPixelTexture(cacheKey, () => {
   const surf = new PixelSurface(128, 128);
   const base = hexToRgb(tieColor);
   const dark = scaleRgb(base, 0.68);
@@ -944,10 +1027,13 @@ export function createTieTexture(tieColor, accentColor, pattern = "regimental") 
       if (y < 18) surf.blendPixel(x, y, dark, ((18 - y) / 18) * 0.45);
     }
   }
-  return surf.toCanvasTexture();
+  return surf;
+  });
 }
 
 export function createTrouserTexture(trouserColor) {
+  const cacheKey = `trouser|${trouserColor ?? ""}`;
+  return getCachedPixelTexture(cacheKey, () => {
   const surf = new PixelSurface(128, 128);
   const base = hexToRgb(trouserColor);
   const dark = scaleRgb(base, 0.74);
@@ -975,10 +1061,13 @@ export function createTrouserTexture(trouserColor) {
       if (y === 116) surf.blendPixel(x, y, stripe, 0.30);
     }
   }
-  return surf.toCanvasTexture();
+  return surf;
+  });
 }
 
 export function createSkinTexture(skinColor) {
+  const cacheKey = `skin|${skinColor ?? ""}`;
+  return getCachedPixelTexture(cacheKey, () => {
   const surf = new PixelSurface(128, 128);
   const base = hexToRgb(skinColor);
   const shadow = scaleRgb(base, 0.80, 6, -3, -3);
@@ -1000,10 +1089,13 @@ export function createSkinTexture(skinColor) {
       }
     }
   }
-  return surf.toCanvasTexture();
+  return surf;
+  });
 }
 
 export function createHairTexture(hairColor, definition) {
+  const cacheKey = `hair|${hairColor ?? ""}|${definition?.id ?? ""}|${definition?.wavyHair ? 1 : 0}|${definition?.slickHair ? 1 : 0}`;
+  return getCachedPixelTexture(cacheKey, () => {
   const surf = new PixelSurface(128, 128);
   const base = hexToRgb(hairColor);
   const dark = scaleRgb(base, 0.58);
@@ -1039,10 +1131,13 @@ export function createHairTexture(hairColor, definition) {
       if (y < 14) surf.blendPixel(x, y, dark, ((14 - y) / 14) * 0.34);
     }
   }
-  return surf.toCanvasTexture();
+  return surf;
+  });
 }
 
 export function createShirtTexture(shirtColor) {
+  const cacheKey = `shirt|${shirtColor ?? ""}`;
+  return getCachedPixelTexture(cacheKey, () => {
   const surf = new PixelSurface(128, 128);
   const base = hexToRgb(shirtColor);
   const weave = scaleRgb(base, 0.90);
@@ -1062,10 +1157,13 @@ export function createShirtTexture(shirtColor) {
     surf.fillEllipse(64, by, 2.3, 2.3, buttonRim, 0.86);
     surf.fillEllipse(64, by, 1.4, 1.4, button, 0.98);
   }
-  return surf.toCanvasTexture();
+  return surf;
+  });
 }
 
 export function createShoeTexture(shoeColor = "#1f1d25", options = {}) {
+  const cacheKey = `shoe|${shoeColor ?? ""}|${options.shoeStyle ?? ""}|${options.shoeAccent ?? ""}`;
+  return getCachedPixelTexture(cacheKey, () => {
   const surf = new PixelSurface(128, 128);
   const base = hexToRgb(shoeColor);
   const hi = scaleRgb(base, 1.65, 16, 16, 20);
@@ -1098,7 +1196,8 @@ export function createShoeTexture(shoeColor = "#1f1d25", options = {}) {
     surf.blendPixel(53, ly, hi, 0.70);
     surf.blendPixel(75, ly, hi, 0.70);
   }
-  return surf.toCanvasTexture();
+  return surf;
+  });
 }
 
 /**

@@ -336,7 +336,7 @@ export function createAtmosphereRig(scene, renderer = null, initialArena = null)
  * - Zooms closer during active close-range combo exchanges and pulls back when separated
  * - Fires dramatic camera roll/tilt & quick zoom-in punch on Launchers, Counter-Hits, and K.O.s
  */
-export function createDynamicCamera(camera) {
+export function createDynamicCamera(camera, options = {}) {
   const rigPos = new THREE.Vector3(0, 7.4, 17.4);
   const targetPos = new THREE.Vector3(0, 1.5, -0.5);
   const _focus = new THREE.Vector3();
@@ -345,8 +345,32 @@ export function createDynamicCamera(camera) {
   let tilt = 0;
   let zoomPunch = 0;
   let exchangeHold = 0;
+  let reducedMotion = Boolean(
+    options.reducedMotion ??
+    (typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)")?.matches)
+  );
+
+  function setReducedMotion(enabled) {
+    reducedMotion = Boolean(enabled);
+    if (reducedMotion) {
+      shake = 0;
+      tilt = 0;
+      zoomPunch = Math.min(zoomPunch, 0.8);
+    }
+  }
+
+  function isReducedMotion() {
+    return reducedMotion;
+  }
 
   function triggerShake(amount = 0.18) {
+    if (reducedMotion) {
+      shake = 0;
+      tilt = 0;
+      return;
+    }
     if (!Number.isFinite(amount) || amount <= 0) return;
     shake = Math.max(shake, clamp(amount, 0, 0.6));
   }
@@ -362,6 +386,17 @@ export function createDynamicCamera(camera) {
     direction = 1
   } = {}) {
     exchangeHold = Math.max(exchangeHold, 0.72);
+    if (reducedMotion) {
+      shake = 0;
+      tilt = 0;
+      if (!blocked && (launch || counter || special || knockdown)) {
+        const gentlePunch = counter ? 0.5 : special ? 0.45 : launch ? 0.4 : 0.3;
+        zoomPunch = Math.min(0.5, Math.max(zoomPunch, gentlePunch));
+      } else {
+        zoomPunch = Math.min(zoomPunch, 0.5);
+      }
+      return;
+    }
     const dmgShake = clamp((damage / 28) * 0.42, 0.06, 0.46) * (blocked ? 0.45 : 1);
     if (!blocked && (knockdown || counter || launch || special)) {
       shake = Math.max(shake, dmgShake, knockdown ? 0.40 : counter ? 0.34 : 0.28);
@@ -380,6 +415,13 @@ export function createDynamicCamera(camera) {
   }
 
   function triggerKO(direction = 1) {
+    if (reducedMotion) {
+      shake = 0;
+      tilt = 0;
+      zoomPunch = 0.8;
+      exchangeHold = 1.4;
+      return;
+    }
     shake = Math.max(shake, 0.52);
     tilt = direction * 0.085;
     zoomPunch = 2.65;
@@ -454,7 +496,7 @@ export function createDynamicCamera(camera) {
     targetPos.lerp(_focus, smoothing);
     camera.position.copy(rigPos);
 
-    if (shake > 0) {
+    if (!reducedMotion && shake > 0) {
       const jitterX = (Math.random() * 2 - 1) * shake;
       const jitterY = (Math.random() * 2 - 1) * shake * 0.4;
       camera.position.x += jitterX;
@@ -462,7 +504,9 @@ export function createDynamicCamera(camera) {
     }
 
     camera.lookAt(targetPos);
-    camera.rotateZ(tilt);
+    if (!reducedMotion && tilt !== 0) {
+      camera.rotateZ(tilt);
+    }
 
     shake = Math.max(0, shake - dt * 1.85);
     tilt *= Math.exp(-5.8 * dt);
@@ -473,7 +517,9 @@ export function createDynamicCamera(camera) {
   return {
     rigPos,
     targetPos,
-    getState: () => ({ shake, tilt, zoomPunch, exchangeHold }),
+    getState: () => ({ shake, tilt, zoomPunch, exchangeHold, reducedMotion }),
+    setReducedMotion,
+    isReducedMotion,
     triggerShake,
     triggerImpact,
     triggerKO,
