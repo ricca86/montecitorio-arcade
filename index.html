@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#16121d">
     <title>Montecitorio: Floor Fight!</title>
-    <link rel="stylesheet" href="./style.css?v=12">
+    <link rel="stylesheet" href="./style.css?v=13">
   </head>
   <body>
     <main class="game-shell">
@@ -36,15 +36,22 @@
         </div>
         <div id="hud" class="hud">
           <div class="combatant combatant-left">
-            <div class="fighter-heading"><span class="player-tag">1P</span><strong id="player-name">—</strong></div>
-            <div class="round-orbs" id="player-orbs" aria-label="Player round wins"><span class="round-orb"></span><span class="round-orb"></span></div>
-            <div class="health-track"><span id="player-trail" class="health-trail"></span><span id="player-health" class="health-fill"></span></div>
-            <div class="health-caption"><span id="player-health-label">CONSENSO</span><span id="player-percent">100%</span></div>
-            <div class="super-row">
-              <div id="player-super-track" class="super-track"><span id="player-super-fill" class="super-fill"></span></div>
-              <span id="player-super-percent" class="super-percent">0%</span>
+            <div class="hud-combatant-row">
+              <div id="player-hud-frame" class="hud-portrait-frame hud-portrait-left" aria-hidden="true">
+                <canvas id="player-hud-portrait" class="hud-portrait" width="144" height="168"></canvas>
+              </div>
+              <div class="hud-bars">
+                <div class="fighter-heading"><span class="player-tag">1P</span><strong id="player-name">—</strong></div>
+                <div class="round-orbs" id="player-orbs" aria-label="Player round wins"><span class="round-orb"></span><span class="round-orb"></span></div>
+                <div class="health-track"><span id="player-trail" class="health-trail"></span><span id="player-health" class="health-fill"></span></div>
+                <div class="health-caption"><span id="player-health-label">CONSENSO</span><span id="player-percent">100%</span></div>
+                <div class="super-row">
+                  <div id="player-super-track" class="super-track"><span id="player-super-fill" class="super-fill"></span></div>
+                  <span id="player-super-percent" class="super-percent">0%</span>
+                </div>
+                <div id="player-super-badge" class="super-badge" aria-hidden="true">SPECIAL READY [L]</div>
+              </div>
             </div>
-            <div id="player-super-badge" class="super-badge" aria-hidden="true">SPECIAL READY [L]</div>
           </div>
           <div class="round-clock">
             <span class="clock-label" id="round-status" aria-live="polite">ROUND 1 · 0–0</span>
@@ -52,15 +59,22 @@
             <button id="pause-button" class="pause-button" type="button" aria-controls="pause-screen" aria-expanded="false">PAUSE / MOVES [ESC]</button>
           </div>
           <div class="combatant combatant-right">
-            <div class="fighter-heading"><strong id="opponent-name">—</strong><span id="opponent-tag" class="player-tag cpu-tag">CPU</span></div>
-            <div class="round-orbs round-orbs-right" id="opponent-orbs" aria-label="Opponent round wins"><span class="round-orb"></span><span class="round-orb"></span></div>
-            <div class="health-track"><span id="opponent-trail" class="health-trail"></span><span id="opponent-health" class="health-fill"></span></div>
-            <div class="health-caption"><span id="opponent-health-label">APPROVAZIONE</span><span id="opponent-percent">100%</span></div>
-            <div class="super-row super-row-right">
-              <span id="opponent-super-percent" class="super-percent">0%</span>
-              <div id="opponent-super-track" class="super-track"><span id="opponent-super-fill" class="super-fill"></span></div>
+            <div class="hud-combatant-row hud-combatant-row-right">
+              <div class="hud-bars">
+                <div class="fighter-heading"><strong id="opponent-name">—</strong><span id="opponent-tag" class="player-tag cpu-tag">CPU</span></div>
+                <div class="round-orbs round-orbs-right" id="opponent-orbs" aria-label="Opponent round wins"><span class="round-orb"></span><span class="round-orb"></span></div>
+                <div class="health-track"><span id="opponent-trail" class="health-trail"></span><span id="opponent-health" class="health-fill"></span></div>
+                <div class="health-caption"><span id="opponent-health-label">APPROVAZIONE</span><span id="opponent-percent">100%</span></div>
+                <div class="super-row super-row-right">
+                  <span id="opponent-super-percent" class="super-percent">0%</span>
+                  <div id="opponent-super-track" class="super-track"><span id="opponent-super-fill" class="super-fill"></span></div>
+                </div>
+                <div id="opponent-super-badge" class="super-badge" aria-hidden="true">SPECIAL READY</div>
+              </div>
+              <div id="opponent-hud-frame" class="hud-portrait-frame hud-portrait-right" aria-hidden="true">
+                <canvas id="opponent-hud-portrait" class="hud-portrait" width="144" height="168"></canvas>
+              </div>
             </div>
-            <div id="opponent-super-badge" class="super-badge" aria-hidden="true">SPECIAL READY</div>
           </div>
         </div>
         <div id="player-combo" class="combo-badge combo-left hidden" aria-live="polite"></div>
@@ -175,9 +189,9 @@
               <span class="challenger-flash">NEXT CHALLENGER</span>
               <h2 id="ladder-title">STAGE 1</h2>
               <div class="versus-portraits">
-                <figure><canvas id="ladder-player-portrait" width="96" height="112" aria-hidden="true"></canvas><figcaption id="ladder-player-name"></figcaption></figure>
+                <figure><canvas id="ladder-player-portrait" width="192" height="224" aria-hidden="true"></canvas><figcaption id="ladder-player-name"></figcaption></figure>
                 <strong class="versus-mark">VS</strong>
-                <figure><canvas id="ladder-opponent-portrait" width="96" height="112" aria-hidden="true"></canvas><figcaption id="ladder-opponent-name"></figcaption></figure>
+                <figure><canvas id="ladder-opponent-portrait" width="192" height="224" aria-hidden="true"></canvas><figcaption id="ladder-opponent-name"></figcaption></figure>
               </div>
               <p id="ladder-summary"></p>
               <p id="ladder-banter" class="pre-fight-banter hidden" aria-live="polite"></p>
@@ -193,9 +207,9 @@
             <span class="challenger-flash">1P vs 2P — READY TO DEBATE!</span>
             <h2>MONTECITORIO SHOWDOWN</h2>
             <div class="versus-portraits">
-              <figure><canvas id="vs-player-portrait" width="96" height="112" aria-hidden="true"></canvas><figcaption id="vs-player-name"></figcaption></figure>
+              <figure><canvas id="vs-player-portrait" width="192" height="224" aria-hidden="true"></canvas><figcaption id="vs-player-name"></figcaption></figure>
               <strong class="versus-mark">VS</strong>
-              <figure><canvas id="vs-opponent-portrait" width="96" height="112" aria-hidden="true"></canvas><figcaption id="vs-opponent-name"></figcaption></figure>
+              <figure><canvas id="vs-opponent-portrait" width="192" height="224" aria-hidden="true"></canvas><figcaption id="vs-opponent-name"></figcaption></figure>
             </div>
             <p id="vs-mirror-note" class="versus-mirror-note">BEST OF 3 ROUNDS · FIRST TO 2 WINS</p>
             <p id="vs-banter" class="pre-fight-banter hidden" aria-live="polite"></p>
@@ -231,7 +245,7 @@
         <section id="pause-screen" class="pause-screen hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title">
           <div class="pause-panel">
             <header class="pause-header">
-              <canvas id="pause-portrait" width="96" height="112" aria-hidden="true"></canvas>
+              <canvas id="pause-portrait" width="192" height="224" aria-hidden="true"></canvas>
               <div>
                 <span class="eyebrow">Command list · paused</span>
                 <h2 id="pause-title">PAUSE / MOVES</h2>
@@ -283,7 +297,7 @@
 
       <p class="disclaimer">A playful work of political satire. No actual parliamentary procedure was harmed.</p>
     </main>
-    <script id="game-module" type="module" src="./game.js?v=12"></script>
+    <script id="game-module" type="module" src="./game.js?v=13"></script>
     <script>
       function showStartupError() {
         document.querySelector("#engine-error").classList.remove("hidden");

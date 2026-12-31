@@ -1,6 +1,18 @@
 import * as THREE from "./vendor/three/three.module.min.js";
 import { drawFighterPortrait, renderFighterPortraitSurface } from "./character-portraits.js";
 import {
+  getFaceAtlasTexture,
+  setFaceAtlasExpression,
+  getMaterialMapSet,
+  getSerializedFighterModelPack,
+  preloadCharacterAssets,
+  onCharacterAssetsUpdated,
+  getCharacterAssetStats,
+  clearCharacterAssetsCache,
+  registerCharacterAssets,
+  parseSerializedModelPack
+} from "./character-assets.js";
+import {
   FIGHTER_EXPRESSIONS,
   getTrouserColor,
   getFighterStyle,
@@ -23,6 +35,12 @@ import {
 export {
   drawFighterPortrait,
   renderFighterPortraitSurface,
+  preloadCharacterAssets,
+  onCharacterAssetsUpdated,
+  getCharacterAssetStats,
+  clearCharacterAssetsCache,
+  registerCharacterAssets,
+  parseSerializedModelPack,
   FIGHTER_EXPRESSIONS,
   getTrouserColor,
   getFighterStyle,
@@ -90,11 +108,54 @@ export function applyGouraudShading(geometry, baseColor, shadeFn) {
   return geometry;
 }
 
+let activeBuildContext = null;
+
+function resolveSuitMaterialKind(archetype) {
+  if (archetype === "felpa") return "felpa-fleece";
+  if (archetype === "corduroyJacket") return "corduroy";
+  if (archetype === "powerBlazer" || archetype === "armocromiaCoat") return "blazer-crepe";
+  return "suit-wool";
+}
+
+function applyArcadeRimShader(material, rimHex = "#ffe194", rimStrength = 0.28, inkStrength = 0.26) {
+  const rimColor = makeColor(rimHex);
+  material.userData.arcadeRim = { color: rimColor, strength: rimStrength, inkStrength };
+  material.customProgramCacheKey = () => "montecitorio-arcade-rim-v1";
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uArcadeRimColor = { value: rimColor };
+    shader.uniforms.uArcadeRimStrength = { value: rimStrength };
+    shader.uniforms.uArcadeInkStrength = { value: inkStrength };
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+uniform vec3 uArcadeRimColor;
+uniform float uArcadeRimStrength;
+uniform float uArcadeInkStrength;`
+      )
+      .replace(
+        "#include <opaque_fragment>",
+        `vec3 _arcViewDir = normalize( vViewPosition );
+float _arcNdotV = clamp( dot( normalize( normal ), _arcViewDir ), 0.0, 1.0 );
+float _arcRim = pow( 1.0 - _arcNdotV, 2.75 );
+float _arcUpMask = smoothstep( -0.35, 0.55, normal.y );
+outgoingLight += uArcadeRimColor * ( _arcRim * uArcadeRimStrength * ( 0.35 + 0.65 * _arcUpMask ) );
+float _arcInk = smoothstep( 0.24, 0.06, _arcNdotV ) * uArcadeInkStrength;
+outgoingLight *= ( 1.0 - _arcInk * 0.42 );
+#include <opaque_fragment>`
+      );
+  };
+}
+
 function gouraudMaterial(options = {}) {
-  return new THREE.MeshStandardMaterial({
+  const matKind = options.materialKind || null;
+  const pbr = matKind ? getMaterialMapSet(matKind) : null;
+  const matParams = {
     color: "#ffffff",
     map: options.map ?? null,
-    roughness: options.roughness ?? 0.74,
+    normalMap: options.normalMap ?? pbr?.normalMap ?? null,
+    roughnessMap: options.roughnessMap ?? pbr?.roughnessMap ?? null,
+    roughness: options.roughness ?? pbr?.roughness ?? 0.74,
     metalness: options.metalness ?? 0.04,
     vertexColors: true,
     flatShading: false,
@@ -103,7 +164,57 @@ function gouraudMaterial(options = {}) {
     emissiveIntensity: options.emissiveIntensity ?? 0,
     transparent: Boolean(options.transparent),
     opacity: options.opacity ?? 1
-  });
+  };
+  if (pbr?.normalMap) {
+    const ns = pbr.normalScale ?? 0.45;
+    matParams.normalScale = new THREE.Vector2(ns, ns);
+  }
+  const mat = new THREE.MeshStandardMaterial(matParams);
+  if (options.arcadeRim !== false && !options.transparent) {
+    const rimHex = options.rimColor || activeBuildContext?.rimColor || "#ffe194";
+    const rimStrength = options.rimStrength ?? (matKind === "hair-strands" ? 0.38 : matKind === "skin-pores" ? 0.22 : 0.30);
+    const inkStrength = options.inkStrength ?? (matKind === "skin-pores" ? 0.16 : 0.28);
+    applyArcadeRimShader(mat, rimHex, rimStrength, inkStrength);
+  }
+  return mat;
+}
+
+function buildSerializedPartMeshes(parts, textures, fallbackColor, defaultMaterialKind = null) {
+  const meshes = [];
+  for (const part of parts) {
+    const geo = part.geometry.clone();
+    const map =
+      part.useTexture === "skin" ? textures?.skin :
+      part.useTexture === "hair" ? textures?.hair :
+      part.useTexture === "suit" ? textures?.suit :
+      part.useTexture === "shirt" ? textures?.shirt :
+      null;
+    if (!geo.attributes.color) {
+      applyGouraudShading(geo, map ? "#ffffff" : (part.color || fallbackColor || "#ffffff"));
+    }
+    const matKind =
+      part.useTexture === "skin" ? "skin-pores" :
+      part.useTexture === "hair" ? "hair-strands" :
+      defaultMaterialKind;
+    const mat = gouraudMaterial({
+      map,
+      materialKind: matKind,
+      roughness: part.roughness ?? 0.62,
+      metalness: part.metalness ?? 0.06,
+      emissive: part.emissive ?? "#000000",
+      emissiveIntensity: part.emissiveIntensity ?? 0,
+      side: part.doubleSide ? THREE.DoubleSide : THREE.FrontSide
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    if (part.name) mesh.name = part.name;
+    if (Array.isArray(part.position) && part.position.length === 3) {
+      mesh.position.set(part.position[0], part.position[1], part.position[2]);
+    }
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    meshes.push(mesh);
+  }
+  return meshes;
 }
 
 function buildShadedMesh(geometry, baseColor, shadeFn, materialOptions = {}) {
@@ -1194,6 +1305,8 @@ function createSculptedShoe(side, shoeTex, style) {
 function createSculptedFist(side, skinColor, cuffColor, skinTex, cuffTex, options = {}) {
   const isTajani = typeof options === "boolean" ? options : Boolean(options.isTajani);
   const hasWatch = typeof options === "object" && Boolean(options.watch);
+  const modelPack = typeof options === "object" ? options.modelPack : null;
+  const textures = typeof options === "object" ? options.textures : null;
   const group = new THREE.Group();
   const s = side;
 
@@ -1236,77 +1349,172 @@ function createSculptedFist(side, skinColor, cuffColor, skinTex, cuffTex, option
     group.add(starMesh);
   }
 
-  const fistRings = [
-    [
-      [-0.026 * s, -0.100, 0.020],
-      [0.002 * s, -0.104, 0.030],
-      [0.028 * s, -0.100, 0.022],
-      [0.030 * s, -0.097, -0.020],
-      [0.002 * s, -0.096, -0.026],
-      [-0.024 * s, -0.097, -0.020]
-    ],
-    [
-      [-0.036 * s, -0.058, 0.038],
-      [0.004 * s, -0.064, 0.048],
-      [0.042 * s, -0.068, 0.036],
-      [0.040 * s, -0.062, -0.028],
-      [0.002 * s, -0.056, -0.034],
-      [-0.034 * s, -0.048, -0.026]
-    ],
-    [
-      [-0.035 * s, -0.025, 0.032],
-      [0.004 * s, -0.028, 0.040],
-      [0.040 * s, -0.030, 0.030],
-      [0.038 * s, -0.028, -0.026],
-      [0.002 * s, -0.024, -0.031],
-      [-0.033 * s, -0.020, -0.024]
-    ],
-    [
-      [-0.031 * s, 0.004, 0.024],
-      [0.0, 0.004, 0.030],
-      [0.031 * s, 0.004, 0.024],
-      [0.031 * s, 0.004, -0.022],
-      [0.0, 0.004, -0.026],
-      [-0.031 * s, 0.004, -0.022]
-    ]
-  ];
-  const orientedFistRings = s < 0
-    ? fistRings.map((ring) => [ring[2], ring[1], ring[0], ring[5], ring[4], ring[3]])
-    : fistRings;
-  group.add(
-    buildShadedMesh(
-      createLoftedGeometry(orientedFistRings, true, true),
-      skinColor,
-      (x, y, z, nx, ny, nz) => {
-        const innerPalm = x * s < 0 && z < 0.01 ? 0.22 : 0;
-        const knuckleLight = y > -0.075 && y < -0.03 && nz > 0.2 ? 0.14 : 0;
-        const fingerFold = y < -0.08 ? 0.12 : 0;
-        return clamp(0.88 + 0.14 * ny + knuckleLight - innerPalm - fingerFold, 0.56, 1.12);
-      },
-      { map: skinTex }
-    )
-  );
+  const fistGroup = new THREE.Group();
+  fistGroup.name = s < 0 ? "leftFistPose" : "rightFistPose";
+  const openGroup = new THREE.Group();
+  openGroup.name = s < 0 ? "leftOpenPose" : "rightOpenPose";
+  openGroup.visible = false;
 
-  const thumbGeo = new THREE.CylinderGeometry(0.014, 0.019, 0.066, 6, 2);
-  const tPos = thumbGeo.attributes.position;
-  for (let i = 0; i < tPos.count; i += 1) {
-    if (tPos.getY(i) > 0) {
-      tPos.setX(i, tPos.getX(i) * 0.78);
-      tPos.setZ(i, tPos.getZ(i) * 0.85);
+  const serializedFist = s < 0 ? modelPack?.leftFistParts : modelPack?.rightFistParts;
+  const serializedOpen = s < 0 ? modelPack?.leftOpenParts : modelPack?.rightOpenParts;
+
+  if (serializedFist?.length && serializedOpen?.length) {
+    for (const mesh of buildSerializedPartMeshes(serializedFist, textures, skinColor, "skin-pores")) {
+      fistGroup.add(mesh);
     }
+    for (const mesh of buildSerializedPartMeshes(serializedOpen, textures, skinColor, "skin-pores")) {
+      openGroup.add(mesh);
+    }
+  } else {
+    const fistRings = [
+      [
+        [-0.026 * s, -0.100, 0.020],
+        [0.002 * s, -0.104, 0.030],
+        [0.028 * s, -0.100, 0.022],
+        [0.030 * s, -0.097, -0.020],
+        [0.002 * s, -0.096, -0.026],
+        [-0.024 * s, -0.097, -0.020]
+      ],
+      [
+        [-0.036 * s, -0.058, 0.038],
+        [0.004 * s, -0.064, 0.048],
+        [0.042 * s, -0.068, 0.036],
+        [0.040 * s, -0.062, -0.028],
+        [0.002 * s, -0.056, -0.034],
+        [-0.034 * s, -0.048, -0.026]
+      ],
+      [
+        [-0.035 * s, -0.025, 0.032],
+        [0.004 * s, -0.028, 0.040],
+        [0.040 * s, -0.030, 0.030],
+        [0.038 * s, -0.028, -0.026],
+        [0.002 * s, -0.024, -0.031],
+        [-0.033 * s, -0.020, -0.024]
+      ],
+      [
+        [-0.031 * s, 0.004, 0.024],
+        [0.0, 0.004, 0.030],
+        [0.031 * s, 0.004, 0.024],
+        [0.031 * s, 0.004, -0.022],
+        [0.0, 0.004, -0.026],
+        [-0.031 * s, 0.004, -0.022]
+      ]
+    ];
+    const orientedFistRings = s < 0
+      ? fistRings.map((ring) => [ring[2], ring[1], ring[0], ring[5], ring[4], ring[3]])
+      : fistRings;
+    fistGroup.add(
+      buildShadedMesh(
+        createLoftedGeometry(orientedFistRings, true, true),
+        skinColor,
+        (x, y, z, nx, ny, nz) => {
+          const innerPalm = x * s < 0 && z < 0.01 ? 0.22 : 0;
+          const knuckleLight = y > -0.075 && y < -0.03 && nz > 0.2 ? 0.14 : 0;
+          const fingerFold = y < -0.08 ? 0.12 : 0;
+          return clamp(0.88 + 0.14 * ny + knuckleLight - innerPalm - fingerFold, 0.56, 1.12);
+        },
+        { map: skinTex, materialKind: "skin-pores" }
+      )
+    );
+
+    const thumbGeo = new THREE.CylinderGeometry(0.014, 0.019, 0.066, 6, 2);
+    const tPos = thumbGeo.attributes.position;
+    for (let i = 0; i < tPos.count; i += 1) {
+      if (tPos.getY(i) > 0) {
+        tPos.setX(i, tPos.getX(i) * 0.78);
+        tPos.setZ(i, tPos.getZ(i) * 0.85);
+      }
+    }
+    thumbGeo.computeVertexNormals();
+    const thumb = buildShadedMesh(
+      thumbGeo,
+      skinColor,
+      (x, y, z, nx, ny) => clamp(0.88 + 0.15 * ny, 0.60, 1.10),
+      { map: skinTex, materialKind: "skin-pores" }
+    );
+    thumb.position.set(-s * 0.033, -0.052, 0.032);
+    thumb.rotation.set(0.38, 0, s * 0.68);
+    fistGroup.add(thumb);
+
+    // Procedural fallback expressive open hand for parries, specials, and victory poses
+    const palmGeo = new THREE.BoxGeometry(0.070, 0.072, 0.026);
+    const palmMesh = buildShadedMesh(
+      palmGeo,
+      skinColor,
+      (x, y, z, nx, ny, nz) => clamp(0.88 + 0.12 * ny + 0.08 * nz, 0.60, 1.10),
+      { map: skinTex, materialKind: "skin-pores" }
+    );
+    palmMesh.position.set(0, -0.035, 0.004);
+    openGroup.add(palmMesh);
+    for (let fi = 0; fi < 4; fi += 1) {
+      const fLen = fi === 1 || fi === 2 ? 0.062 : 0.050;
+      const fGeo = new THREE.CylinderGeometry(0.0068, 0.0085, fLen, 5, 1);
+      const fMesh = buildShadedMesh(
+        fGeo,
+        skinColor,
+        (x, y, z, nx, ny, nz) => clamp(0.90 + 0.14 * nz, 0.62, 1.12),
+        { map: skinTex, materialKind: "skin-pores" }
+      );
+      fMesh.position.set(s * (-0.024 + fi * 0.016), -0.068 - fLen * 0.45, 0.006);
+      fMesh.rotation.set(0.18, 0, s * (-0.12 + fi * 0.08));
+      openGroup.add(fMesh);
+    }
+    const oThumb = buildShadedMesh(
+      new THREE.CylinderGeometry(0.009, 0.011, 0.050, 5, 1),
+      skinColor,
+      (x, y, z, nx, ny) => clamp(0.90 + 0.14 * ny, 0.62, 1.12),
+      { map: skinTex, materialKind: "skin-pores" }
+    );
+    oThumb.position.set(-s * 0.042, -0.050, 0.016);
+    oThumb.rotation.set(0.24, 0, -s * 0.72);
+    openGroup.add(oThumb);
   }
-  thumbGeo.computeVertexNormals();
-  const thumb = buildShadedMesh(
-    thumbGeo,
-    skinColor,
-    (x, y, z, nx, ny) => clamp(0.88 + 0.15 * ny, 0.60, 1.10),
-    { map: skinTex }
-  );
-  thumb.position.set(-s * 0.033, -0.052, 0.032);
-  thumb.rotation.set(0.38, 0, s * 0.68);
-  group.add(thumb);
+
+  group.add(fistGroup);
+  group.add(openGroup);
+  group.userData.fistGroup = fistGroup;
+  group.userData.openGroup = openGroup;
 
   return group;
+}
+
+/**
+ * Create dynamic split coat/blazer hem panels so kicks and runs flare the jacket tail
+ * instead of legs clipping through a rigid torso shell.
+ */
+function createCoatHemFlaps(suitColor, style, suitTex, materialKind) {
+  const arch = style.archetype;
+  if (arch === "felpa" || arch === "rolledShirt") return [];
+
+  const flaps = [];
+  const isLong = arch === "armocromiaCoat";
+  const isFlared = arch === "powerBlazer";
+  const wScale = style.widthScale;
+  const dropLen = isLong ? 0.30 : isFlared ? 0.18 : 0.16;
+
+  for (const side of [-1, 1]) {
+    const pivot = new THREE.Group();
+    pivot.name = side < 0 ? "leftCoatFlap" : "rightCoatFlap";
+    pivot.position.set(side * 0.112 * wScale, 0.045, 0.008);
+
+    const panel = createFacetedRibbon(
+      [
+        [0, 0, 0],
+        [side * 0.022, -dropLen * 0.50, 0.010],
+        [side * (isLong ? 0.046 : 0.032), -dropLen, 0.016]
+      ],
+      [0.064 * wScale, 0.072 * wScale, (isLong ? 0.082 : 0.070) * wScale],
+      [0.012, 0.011, 0.008],
+      suitColor,
+      -0.06,
+      suitTex,
+      { materialKind, roughness: arch === "corduroyJacket" ? 0.84 : 0.72 }
+    );
+    panel.rotation.y = side * 0.45;
+    pivot.add(panel);
+    flaps.push({ joint: pivot, side, kind: "coat" });
+  }
+  return flaps;
 }
 
 // ---------------------------------------------------------------------------
@@ -1819,86 +2027,101 @@ function remapFrontFaceUv(u0, v0) {
  * Create a 16x16 front-UV-projected PS1 sculpted head with crisp facial planes,
  * protruding character-specific nose, sculpted ears, glasses, beard, and iconic faceted hair.
  */
-function createSculptedHead(definition, textures, style) {
+function createSculptedHead(definition, textures, style, { modelPack = null, faceAtlas = null } = {}) {
   const headGroup = new THREE.Group();
-
-  // phiStart = -PI/2 puts u0=0.5 dead center at +Z (front of face) and seam at -Z (back)
-  const skullGeo = new THREE.SphereGeometry(0.140, 16, 16, -Math.PI / 2, Math.PI * 2, 0, Math.PI);
-  const pos = skullGeo.attributes.position;
-  const uv = skullGeo.attributes.uv;
   const [sxHead, syHead, szHead] = style.headScale;
+  const faceMap = faceAtlas || textures.face;
+  let headMesh;
 
-  for (let i = 0; i < pos.count; i += 1) {
-    let x = pos.getX(i);
-    let y = pos.getY(i);
-    let z = pos.getZ(i);
-    const u0 = uv.getX(i);
-    const v0 = uv.getY(i);
-
-    // Character-specific head proportions
-    x *= sxHead;
-    y *= syHead;
-    z *= szHead;
-
-    // Tapered jawline, angular PS1 mandible, and forward chin
-    if (v0 < 0.45) {
-      const jawT = clamp((0.45 - v0) / 0.45, 0, 1);
-      x *= 1 - style.jawTaper * jawT;
-      if (z > 0) {
-        const chinFocus = Math.exp(-Math.pow((u0 - 0.5) / 0.085, 2)) * Math.exp(-Math.pow((v0 - 0.22) / 0.12, 2));
-        z += style.chinPush * chinFocus;
-      } else {
-        z *= 1 - 0.30 * jawT;
-      }
-      if (v0 < 0.14) y += (0.14 - v0) * 0.07;
+  if (modelPack?.head?.geometry) {
+    const heroSkullGeo = modelPack.head.geometry.clone();
+    if (!heroSkullGeo.attributes.color) {
+      applyGouraudShading(heroSkullGeo, "#ffffff");
     }
+    headMesh = new THREE.Mesh(
+      heroSkullGeo,
+      gouraudMaterial({ map: faceMap, roughness: 0.58, materialKind: "skin-pores" })
+    );
+    headMesh.castShadow = true;
+    headMesh.receiveShadow = true;
+  } else {
+    // phiStart = -PI/2 puts u0=0.5 dead center at +Z (front of face) and seam at -Z (back)
+    const skullGeo = new THREE.SphereGeometry(0.140, 16, 16, -Math.PI / 2, Math.PI * 2, 0, Math.PI);
+    const pos = skullGeo.attributes.position;
+    const uv = skullGeo.attributes.uv;
 
-    // Crisp brow shelf (stronger for Calenda, Conte, Salvini)
-    const browRidge = Math.exp(-Math.pow((v0 - 0.65) / 0.055, 2)) * Math.exp(-Math.pow((u0 - 0.5) / 0.14, 2));
-    z += style.browDepth * browRidge;
+    for (let i = 0; i < pos.count; i += 1) {
+      let x = pos.getX(i);
+      let y = pos.getY(i);
+      let z = pos.getZ(i);
+      const u0 = uv.getX(i);
+      const v0 = uv.getY(i);
 
-    // Recessed eye sockets (u0 = 0.4375 and u0 = 0.5625, v0 = 0.57)
-    const socketL = Math.exp(-Math.pow((u0 - 0.4375) / 0.042, 2)) * Math.exp(-Math.pow((v0 - 0.57) / 0.055, 2));
-    const socketR = Math.exp(-Math.pow((u0 - 0.5625) / 0.042, 2)) * Math.exp(-Math.pow((v0 - 0.57) / 0.055, 2));
-    z -= 0.015 * (socketL + socketR);
+      // Character-specific head proportions
+      x *= sxHead;
+      y *= syHead;
+      z *= szHead;
 
-    // Sculpted cheekbone facets
-    const cheekL = Math.exp(-Math.pow((u0 - 0.38) / 0.062, 2)) * Math.exp(-Math.pow((v0 - 0.46) / 0.062, 2));
-    const cheekR = Math.exp(-Math.pow((u0 - 0.62) / 0.062, 2)) * Math.exp(-Math.pow((v0 - 0.46) / 0.062, 2));
-    const cheek = cheekL + cheekR;
-    x += Math.sign(x) * 0.009 * cheek;
-    z += 0.013 * cheek;
+      // Tapered jawline, angular PS1 mandible, and forward chin
+      if (v0 < 0.45) {
+        const jawT = clamp((0.45 - v0) / 0.45, 0, 1);
+        x *= 1 - style.jawTaper * jawT;
+        if (z > 0) {
+          const chinFocus = Math.exp(-Math.pow((u0 - 0.5) / 0.085, 2)) * Math.exp(-Math.pow((v0 - 0.22) / 0.12, 2));
+          z += style.chinPush * chinFocus;
+        } else {
+          z *= 1 - 0.30 * jawT;
+        }
+        if (v0 < 0.14) y += (0.14 - v0) * 0.07;
+      }
 
-    // Sculpted bridge nose & crisp tip directly in head mesh (prominent aquiline profile for Schlein!)
-    const noseBridge = Math.exp(-Math.pow((u0 - 0.5) / 0.032, 2));
-    const noseTip = Math.exp(-Math.pow((v0 - 0.445) / 0.070, 2)) * 0.028;
-    const noseUpper = Math.exp(-Math.pow((v0 - 0.555) / 0.055, 2)) * 0.016;
-    z += noseBridge * (noseTip + noseUpper) * style.noseScale;
+      // Crisp brow shelf (stronger for Calenda, Conte, Salvini)
+      const browRidge = Math.exp(-Math.pow((v0 - 0.65) / 0.055, 2)) * Math.exp(-Math.pow((u0 - 0.5) / 0.14, 2));
+      z += style.browDepth * browRidge;
 
-    // Subtle upper/lower lip muzzle projection
-    const muzzle = Math.exp(-Math.pow((u0 - 0.5) / 0.065, 2)) * Math.exp(-Math.pow((v0 - 0.33) / 0.05, 2));
-    z += 0.007 * muzzle;
+      // Recessed eye sockets (u0 = 0.4375 and u0 = 0.5625, v0 = 0.57)
+      const socketL = Math.exp(-Math.pow((u0 - 0.4375) / 0.042, 2)) * Math.exp(-Math.pow((v0 - 0.57) / 0.055, 2));
+      const socketR = Math.exp(-Math.pow((u0 - 0.5625) / 0.042, 2)) * Math.exp(-Math.pow((v0 - 0.57) / 0.055, 2));
+      z -= 0.015 * (socketL + socketR);
 
-    pos.setXYZ(i, x, y + 0.08, z);
+      // Sculpted cheekbone facets
+      const cheekL = Math.exp(-Math.pow((u0 - 0.38) / 0.062, 2)) * Math.exp(-Math.pow((v0 - 0.46) / 0.062, 2));
+      const cheekR = Math.exp(-Math.pow((u0 - 0.62) / 0.062, 2)) * Math.exp(-Math.pow((v0 - 0.46) / 0.062, 2));
+      const cheek = cheekL + cheekR;
+      x += Math.sign(x) * 0.009 * cheek;
+      z += 0.013 * cheek;
 
-    // Apply Front-Focused UV projection so front face gets ~115x115 crisp pixels!
-    const [uNew, vNew] = remapFrontFaceUv(u0, v0);
-    uv.setXY(i, uNew, vNew);
+      // Sculpted bridge nose & crisp tip directly in head mesh (prominent aquiline profile for Schlein!)
+      const noseBridge = Math.exp(-Math.pow((u0 - 0.5) / 0.032, 2));
+      const noseTip = Math.exp(-Math.pow((v0 - 0.445) / 0.070, 2)) * 0.028;
+      const noseUpper = Math.exp(-Math.pow((v0 - 0.555) / 0.055, 2)) * 0.016;
+      z += noseBridge * (noseTip + noseUpper) * style.noseScale;
+
+      // Subtle upper/lower lip muzzle projection
+      const muzzle = Math.exp(-Math.pow((u0 - 0.5) / 0.065, 2)) * Math.exp(-Math.pow((v0 - 0.33) / 0.05, 2));
+      z += 0.007 * muzzle;
+
+      pos.setXYZ(i, x, y + 0.08, z);
+
+      // Apply Front-Focused UV projection so front face gets ~115x115 crisp pixels!
+      const [uNew, vNew] = remapFrontFaceUv(u0, v0);
+      uv.setXY(i, uNew, vNew);
+    }
+    skullGeo.computeVertexNormals();
+
+    headMesh = buildShadedMesh(
+      skullGeo,
+      definition.skin,
+      (x, y, z, nx, ny, nz) => {
+        const underJaw = y < 0.03 && ny < -0.15 ? 0.30 * Math.max(0, -ny) : 0;
+        const eyeSocket = z > 0.07 && y > 0.06 && y < 0.12 && Math.abs(x) > 0.015 && Math.abs(x) < 0.068 ? 0.10 : 0;
+        const neckShadow = y < -0.03 && z < 0.03 ? 0.22 : 0;
+        const browHighlight = nz > 0.5 && y > 0.12 && y < 0.18 ? 0.08 : 0;
+        return clamp(0.98 + 0.10 * ny + browHighlight - underJaw - eyeSocket - neckShadow, 0.56, 1.12);
+      },
+      { map: faceMap, roughness: 0.62, materialKind: "skin-pores" }
+    );
   }
-  skullGeo.computeVertexNormals();
-
-  const headMesh = buildShadedMesh(
-    skullGeo,
-    definition.skin,
-    (x, y, z, nx, ny, nz) => {
-      const underJaw = y < 0.03 && ny < -0.15 ? 0.30 * Math.max(0, -ny) : 0;
-      const eyeSocket = z > 0.07 && y > 0.06 && y < 0.12 && Math.abs(x) > 0.015 && Math.abs(x) < 0.068 ? 0.10 : 0;
-      const neckShadow = y < -0.03 && z < 0.03 ? 0.22 : 0;
-      const browHighlight = nz > 0.5 && y > 0.12 && y < 0.18 ? 0.08 : 0;
-      return clamp(0.98 + 0.10 * ny + browHighlight - underJaw - eyeSocket - neckShadow, 0.56, 1.12);
-    },
-    { map: textures.face, roughness: 0.62 }
-  );
   headMesh.name = "fighterHeadSkull";
   headGroup.add(headMesh);
 
@@ -1995,13 +2218,20 @@ function makePropFlag(parent, x, y, z, colors) {
   });
 }
 
-function createProp(hand, fighter) {
+function createProp(hand, fighter, modelPack = null) {
   const prop = new THREE.Group();
   prop.name = `${fighter.id}-prop`;
   prop.position.set(0, -0.045, 0.015);
   prop.rotation.z = -2.2;
   prop.visible = false;
   hand.add(prop);
+
+  if (modelPack?.propParts?.length) {
+    for (const mesh of buildSerializedPartMeshes(modelPack.propParts, null, fighter.accent || "#f5cf48")) {
+      prop.add(mesh);
+    }
+    return prop;
+  }
 
   switch (fighter.prop) {
     case "shovel":
@@ -2445,13 +2675,54 @@ export function createFloorRing(color = "#ffd447") {
 }
 
 /**
- * Dynamically switch a fighter's painted PS1 face expression ("neutral", "attack", "hit", "victory", "ko").
- * Caches generated expression textures per fighter instance so switching in combat is zero-allocation.
+ * Toggle sculpted hand poses between "fist" (combat strikes/guard) and "open"
+ * (parries, specials, taunts, and victory poses).
+ */
+export function setFighterHandPose(fighter, pose = "fist", side = "both") {
+  if (!fighter) return false;
+  const open = pose === "open";
+  const targets = side === "left"
+    ? [fighter.leftHand]
+    : side === "right"
+      ? [fighter.rightHand]
+      : [fighter.leftHand, fighter.rightHand];
+  let changed = false;
+  for (const hand of targets) {
+    if (!hand) continue;
+    const holder = hand.children?.[0];
+    const fistGroup = holder?.userData?.fistGroup;
+    const openGroup = holder?.userData?.openGroup;
+    if (!fistGroup || !openGroup) continue;
+    if (fistGroup.visible === open || openGroup.visible !== open) {
+      fistGroup.visible = !open;
+      openGroup.visible = open;
+      changed = true;
+    }
+  }
+  fighter.handPose = open ? "open" : "fist";
+  return changed;
+}
+
+/**
+ * Dynamically switch a fighter's painted face expression ("neutral", "attack", "hit", "victory", "ko").
+ * Uses instant UV-offset swapping on serialized expression atlases when loaded, falling back
+ * to cached procedural CanvasTextures otherwise.
  */
 export function setFighterExpression(fighter, expression = "neutral") {
-  if (!fighter || !fighter.faceMesh || !fighter.faceTextures) return false;
+  if (!fighter || !fighter.faceMesh) return false;
   const target = FIGHTER_EXPRESSIONS.includes(expression) ? expression : "neutral";
   if (fighter.expression === target) return false;
+
+  if (fighter.faceAtlas && setFaceAtlasExpression(fighter.faceAtlas, target)) {
+    if (fighter.faceMesh.material.map !== fighter.faceAtlas) {
+      fighter.faceMesh.material.map = fighter.faceAtlas;
+      fighter.faceMesh.material.needsUpdate = true;
+    }
+    fighter.expression = target;
+    return true;
+  }
+
+  if (!fighter.faceTextures) return false;
   if (!fighter.faceTextures[target]) {
     const def = fighter.renderedDefinition || fighter.definition;
     if (!def) return false;
@@ -2464,14 +2735,23 @@ export function setFighterExpression(fighter, expression = "neutral") {
 }
 
 /**
- * Build a rebuilt 7.5-heads-tall Retro PS1 / Tekken-3 3D fighter model
- * with front-projected caricature face, faceted hair silhouette, bespoke outfit archetype,
- * dynamic facial expressions, and Gouraud vertex shading.
+ * Build a 7.5-heads-tall Dreamcast/PS2 upgraded arcade 3D fighter model
+ * with serialized hero caricature head, face expression atlas, PBR fabric/hair/leather maps,
+ * arcade rim-light shading, dual-pose sculpted hands, dynamic coat flaps, and instant procedural fallback.
  */
 export function buildFighterModel(rawDefinition, facing, { altSuit = false, ringColor = null } = {}) {
   const definition = altSuit ? alternateMirrorPalette(rawDefinition) : rawDefinition;
   const style = getFighterStyle(definition);
   const arch = style.archetype;
+  const suitMaterialKind = resolveSuitMaterialKind(arch);
+  const modelPack = getSerializedFighterModelPack(definition.id);
+  const faceAtlas = getFaceAtlasTexture(definition.id, "neutral");
+  const prevBuildContext = activeBuildContext;
+  activeBuildContext = {
+    rimColor: definition.accent || "#ffe194",
+    suitMaterialKind
+  };
+  try {
 
   const root = new THREE.Group();
   root.scale.x = facing;
@@ -2522,6 +2802,10 @@ export function buildFighterModel(rawDefinition, facing, { altSuit = false, ring
 
   const trouserColor = getTrouserColor(definition);
   hips.add(createSculptedPelvis(trouserColor, widthScale, textures.trousers, style));
+  for (const flap of createCoatHemFlaps(definition.suit, style, textures.suit, suitMaterialKind)) {
+    hips.add(flap.joint);
+    clothing.push(flap);
+  }
 
   // Torso & bespoke outfit layers
   torso.add(createSculptedTorso(definition.suit, style, textures.suit));
@@ -2757,12 +3041,16 @@ export function buildFighterModel(rawDefinition, facing, { altSuit = false, ring
   leftHand.add(
     createSculptedFist(-1, definition.skin, wristCuffColor, textures.skin, wristCuffTex, {
       isTajani: definition.id === "tajani",
-      watch: Boolean(definition.rolledSleeves)
+      watch: Boolean(definition.rolledSleeves),
+      modelPack,
+      textures
     })
   );
   rightHand.add(
     createSculptedFist(1, definition.skin, wristCuffColor, textures.skin, wristCuffTex, {
-      isTajani: definition.id === "tajani"
+      isTajani: definition.id === "tajani",
+      modelPack,
+      textures
     })
   );
 
@@ -2771,7 +3059,7 @@ export function buildFighterModel(rawDefinition, facing, { altSuit = false, ring
   for (const [side, hip, knee, ankle] of [[-1, leftHip, leftKnee, leftAnkle], [1, rightHip, rightKnee, rightAnkle]]) {
     const thigh = createSculptedLimb(
       0.095 * legScale, 0.088 * legScale, 0.067 * legScale, 0.58, 12, 7, trouserColor,
-      { anatomy: "thigh", side, trouserCrease: arch !== "felpa", material: { map: textures.trousers } }
+      { anatomy: "thigh", side, trouserCrease: arch !== "felpa", material: { map: textures.trousers, materialKind: "suit-wool" } }
     );
     thigh.position.set(0, -0.28, 0);
     hip.add(thigh);
@@ -2780,7 +3068,7 @@ export function buildFighterModel(rawDefinition, facing, { altSuit = false, ring
 
     const calf = createSculptedLimb(
       0.069 * legScale, 0.076 * legScale, 0.053 * legScale, 0.53, 12, 7, trouserColor,
-      { anatomy: "calf", side, trouserCrease: arch !== "felpa", material: { map: textures.trousers } }
+      { anatomy: "calf", side, trouserCrease: arch !== "felpa", material: { map: textures.trousers, materialKind: "suit-wool" } }
     );
     calf.position.set(0, -0.265, 0);
     knee.add(calf);
@@ -2790,7 +3078,7 @@ export function buildFighterModel(rawDefinition, facing, { altSuit = false, ring
 
   // Head + dynamic face expression hook + spring-mounted faceted hair
   const hairPivot = makeJoint(head, "hairPivot", [0, 0.14, 0]);
-  const { headGroup, headMesh } = createSculptedHead(definition, textures, style);
+  const { headGroup, headMesh } = createSculptedHead(definition, textures, style, { modelPack, faceAtlas });
   const hairChild = headGroup.children[headGroup.children.length - 1];
   hairChild.position.y -= 0.14;
   hairPivot.add(hairChild);
@@ -2798,8 +3086,41 @@ export function buildFighterModel(rawDefinition, facing, { altSuit = false, ring
   head.add(headGroup);
   clothing.push({ joint: hairPivot, side: 1, kind: "hair" });
 
+  // Upgrade torso/tie/hair/shoe materials with PBR normal & roughness maps when loaded
+  const applyPbrToMaterial = (mat, kind) => {
+    const pbr = getMaterialMapSet(kind);
+    if (!mat || !pbr) return;
+    if (!mat.normalMap && pbr.normalMap) {
+      mat.normalMap = pbr.normalMap;
+      mat.normalScale = new THREE.Vector2(pbr.normalScale ?? 0.45, pbr.normalScale ?? 0.45);
+    }
+    if (!mat.roughnessMap && pbr.roughnessMap) {
+      mat.roughnessMap = pbr.roughnessMap;
+    }
+  };
+  torso.traverse((obj) => {
+    if (!obj.isMesh || !obj.material) return;
+    if (obj.material.map === textures.suit || obj.material.map === textures.sleeve) {
+      applyPbrToMaterial(obj.material, suitMaterialKind);
+    } else if (obj.material.map === textures.tie) {
+      applyPbrToMaterial(obj.material, "tie-silk");
+    }
+  });
+  hairPivot.traverse((obj) => {
+    if (obj.isMesh && obj.material?.map === textures.hair) {
+      applyPbrToMaterial(obj.material, "hair-strands");
+    }
+  });
+  for (const ankle of [leftAnkle, rightAnkle]) {
+    ankle.traverse((obj) => {
+      if (obj.isMesh && obj.material?.map === textures.shoe) {
+        applyPbrToMaterial(obj.material, "leather-shoe");
+      }
+    });
+  }
+
   const faceTextures = { neutral: textures.face };
-  const prop = createProp(rightHand, definition);
+  const prop = createProp(rightHand, definition, modelPack);
 
   return {
     root,
@@ -2811,9 +3132,15 @@ export function buildFighterModel(rawDefinition, facing, { altSuit = false, ring
     clothing,
     faceMesh: headMesh,
     faceTextures,
+    faceAtlas: faceAtlas || null,
+    serializedAssets: Boolean(modelPack || faceAtlas),
     renderedDefinition: definition,
-    expression: "neutral"
+    expression: "neutral",
+    handPose: "fist"
   };
+  } finally {
+    activeBuildContext = prevBuildContext;
+  }
 }
 
 const _glowGold = new THREE.Color("#ffd447");

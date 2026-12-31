@@ -1,5 +1,6 @@
 import { PixelSurface, hexToRgb, scaleRgb, mixRgb } from "./pixel-surface.js";
 import { getFighterStyle } from "./character-textures.js";
+import { getPortraitImage } from "./character-assets.js";
 
 const PORTRAIT_W = 96;
 const PORTRAIT_H = 112;
@@ -606,15 +607,89 @@ export function renderFighterPortraitSurface(fighter) {
   return surf;
 }
 
+let fallbackScratchCanvas = null;
+
+function blitProceduralFallback(canvas, surf) {
+  const ctx = canvas.getContext?.("2d");
+  if (!ctx) return;
+  const cw = canvas.width || PORTRAIT_W;
+  const ch = canvas.height || PORTRAIT_H;
+  if (cw === surf.width && ch === surf.height) {
+    surf.blitToCanvas(canvas);
+    return;
+  }
+  if (typeof document !== "undefined" && typeof document.createElement === "function" && typeof ctx.drawImage === "function") {
+    if (!fallbackScratchCanvas) {
+      fallbackScratchCanvas = document.createElement("canvas");
+      fallbackScratchCanvas.width = surf.width;
+      fallbackScratchCanvas.height = surf.height;
+    }
+    surf.blitToCanvas(fallbackScratchCanvas);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(fallbackScratchCanvas, 0, 0, surf.width, surf.height, 0, 0, cw, ch);
+    return;
+  }
+  surf.blitToCanvas(canvas);
+}
+
 /**
- * Draw a crisp, cached 96x112 1998 arcade portrait onto any 2D canvas.
+ * Draw a high-craft serialized arcade portrait onto any 2D canvas, falling back
+ * instantaneously to the cached 96x112 procedural PixelSurface if serialized art
+ * is still loading or running in headless Node tests.
  */
-export function drawFighterPortrait(canvas, fighter) {
+export function drawFighterPortrait(canvas, fighter, options = {}) {
   if (!canvas || !fighter) return;
+  const ctx = typeof canvas.getContext === "function" ? canvas.getContext("2d") : null;
+  const serialized = getPortraitImage(fighter.id);
+
+  if (serialized && ctx && typeof ctx.drawImage === "function") {
+    const cw = canvas.width || PORTRAIT_W;
+    const ch = canvas.height || PORTRAIT_H;
+    const iw = serialized.naturalWidth || serialized.width || cw;
+    const ih = serialized.naturalHeight || serialized.height || ch;
+
+    // Aspect-cover crop anchored slightly toward top so heads/hair never clip
+    const targetAspect = cw / Math.max(ch, 1);
+    const imgAspect = iw / Math.max(ih, 1);
+    let sx = 0;
+    let sy = 0;
+    let sw = iw;
+    let sh = ih;
+    if (imgAspect > targetAspect) {
+      sw = ih * targetAspect;
+      sx = (iw - sw) * 0.5;
+    } else if (imgAspect < targetAspect) {
+      sh = iw / targetAspect;
+      sy = (ih - sh) * 0.18;
+    }
+
+    ctx.save?.();
+    ctx.imageSmoothingEnabled = true;
+    if ("imageSmoothingQuality" in ctx) ctx.imageSmoothingQuality = "high";
+    if (options.mirror) {
+      ctx.translate?.(cw, 0);
+      ctx.scale?.(-1, 1);
+    }
+    ctx.drawImage(serialized, sx, sy, sw, sh, 0, 0, cw, ch);
+    ctx.restore?.();
+
+    // Subtle arcade bevel highlight matching fighter accent color
+    if (typeof ctx.fillRect === "function") {
+      ctx.fillStyle = fighter.accent || "#f5cf48";
+      ctx.globalAlpha = 0.55;
+      ctx.fillRect(0, 0, cw, Math.max(1, Math.round(ch * 0.014)));
+      ctx.fillStyle = "#120c18";
+      ctx.globalAlpha = 0.65;
+      ctx.fillRect(0, ch - Math.max(1, Math.round(ch * 0.016)), cw, Math.max(1, Math.round(ch * 0.016)));
+      ctx.globalAlpha = 1;
+    }
+    return;
+  }
+
   let surf = portraitCache.get(fighter.id);
   if (!surf) {
     surf = renderFighterPortraitSurface(fighter);
     portraitCache.set(fighter.id, surf);
   }
-  surf.blitToCanvas(canvas);
+  blitProceduralFallback(canvas, surf);
 }

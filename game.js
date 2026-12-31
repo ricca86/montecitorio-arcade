@@ -45,9 +45,12 @@ import {
   isKickHitboxActive,
   setSpecialReadyGlow,
   setFighterExpression,
+  setFighterHandPose,
   drawFighterPortrait,
   createFaceTexture,
-  computeAirborneModelOffset
+  computeAirborneModelOffset,
+  preloadCharacterAssets,
+  onCharacterAssetsUpdated
 } from "./fighter-model.js";
 import { createArena } from "./arena.js";
 import { createAtmosphereRig, createDynamicCamera } from "./atmosphere.js";
@@ -140,6 +143,11 @@ const hintStripDismiss = document.querySelector("#hint-strip-dismiss");
 const pauseKeybindsRow = document.querySelector("#pause-keybinds-row");
 const playerHealthNode = document.querySelector("#player-health");
 const opponentHealthNode = document.querySelector("#opponent-health");
+const playerHudFrame = document.querySelector("#player-hud-frame");
+const playerHudPortrait = document.querySelector("#player-hud-portrait");
+const opponentHudFrame = document.querySelector("#opponent-hud-frame");
+const opponentHudPortrait = document.querySelector("#opponent-hud-portrait");
+const rosterPortraitCanvases = new Map();
 const playerTrailNode = document.querySelector("#player-trail");
 const opponentTrailNode = document.querySelector("#opponent-trail");
 const playerSuperTrack = document.querySelector("#player-super-track");
@@ -983,8 +991,10 @@ function updateShowcaseFighters(dt) {
       preview.joints.leftShoulder.rotation.z = THREE.MathUtils.lerp(preview.joints.leftShoulder.rotation.z, 1.35, flexAmt * 0.65);
       preview.joints.torso.rotation.z -= flexAmt * 0.08;
       if (typeof setFighterExpression === "function") setFighterExpression(preview, "victory");
-    } else if (typeof setFighterExpression === "function") {
-      setFighterExpression(preview, "neutral");
+      if (typeof setFighterHandPose === "function") setFighterHandPose(preview, "open");
+    } else {
+      if (typeof setFighterExpression === "function") setFighterExpression(preview, "neutral");
+      if (typeof setFighterHandPose === "function") setFighterHandPose(preview, "fist");
     }
   }
 }
@@ -1082,8 +1092,8 @@ function buildRoster() {
       `<div class="card-stats">${statRowMarkup("SPEED", fighter.stats.speed)}${statRowMarkup("POWER", fighter.stats.power)}${statRowMarkup("RHETORIC", fighter.stats.range)}</div>`;
     if (typeof document.createElement === "function") {
       const portraitCanvas = document.createElement("canvas");
-      portraitCanvas.width = 96;
-      portraitCanvas.height = 112;
+      portraitCanvas.width = 144;
+      portraitCanvas.height = 168;
       portraitCanvas.className = "roster-portrait";
       portraitCanvas.setAttribute("aria-hidden", "true");
       const ctx = portraitCanvas.getContext?.("2d");
@@ -1091,6 +1101,7 @@ function buildRoster() {
       const initialsNode = button.querySelector?.(".portrait");
       if (ctx && head && initialsNode && typeof head.replaceChild === "function") {
         drawLadderPortrait(portraitCanvas, fighter);
+        rosterPortraitCanvases.set(fighter.id, portraitCanvas);
         head.replaceChild(portraitCanvas, initialsNode);
       }
     }
@@ -1167,17 +1178,22 @@ function disposeFighter(combatant) {
   const maps = new Set();
   combatant.root.traverse((part) => {
     if (!part.isMesh) return;
-    if (part.geometry) geometries.add(part.geometry);
+    if (part.geometry && !part.geometry.userData?.sharedAsset) geometries.add(part.geometry);
     const list = Array.isArray(part.material) ? part.material : [part.material];
     for (const entry of list) {
       if (!entry) continue;
       materials.add(entry);
-      if (entry.map) maps.add(entry.map);
+      if (entry.map && !entry.map.userData?.sharedAsset) maps.add(entry.map);
+      if (entry.normalMap && !entry.normalMap.userData?.sharedAsset) maps.add(entry.normalMap);
+      if (entry.roughnessMap && !entry.roughnessMap.userData?.sharedAsset) maps.add(entry.roughnessMap);
     }
   });
+  if (combatant.faceAtlas && !combatant.faceAtlas.userData?.sharedAsset) {
+    maps.add(combatant.faceAtlas);
+  }
   if (combatant.faceTextures) {
     for (const tex of Object.values(combatant.faceTextures)) {
-      if (tex) maps.add(tex);
+      if (tex && !tex.userData?.sharedAsset) maps.add(tex);
     }
   }
   geometries.forEach((g) => g.dispose());
@@ -1318,9 +1334,35 @@ function setStageMood(stage) {
   rimLight.color.set(mood.rim);
 }
 
-function drawLadderPortrait(canvas, fighter) {
+function drawLadderPortrait(canvas, fighter, options) {
   if (typeof drawFighterPortrait === "function") {
-    drawFighterPortrait(canvas, fighter);
+    drawFighterPortrait(canvas, fighter, options);
+  }
+}
+
+function refreshAllVisiblePortraits() {
+  for (const [id, canvas] of rosterPortraitCanvases.entries()) {
+    const f = fightersById.get(id);
+    if (f && canvas) drawLadderPortrait(canvas, f);
+  }
+  if (player?.definition) {
+    drawLadderPortrait(playerHudPortrait, player.definition);
+    drawLadderPortrait(document.querySelector("#pause-portrait"), player.definition);
+  }
+  if (opponent?.definition) {
+    drawLadderPortrait(opponentHudPortrait, opponent.definition, { mirror: true });
+  }
+  if (tournament) {
+    const p1 = fightersById.get(tournament.playerId);
+    const p2 = fightersById.get(tournament.opponentId);
+    if (p1) {
+      drawLadderPortrait(document.querySelector("#ladder-player-portrait"), p1);
+      drawLadderPortrait(document.querySelector("#vs-player-portrait"), p1);
+    }
+    if (p2) {
+      drawLadderPortrait(document.querySelector("#ladder-opponent-portrait"), p2);
+      drawLadderPortrait(document.querySelector("#vs-opponent-portrait"), p2);
+    }
   }
 }
 
@@ -1552,6 +1594,8 @@ function startRound() {
   resultScreen.classList.add("hidden");
   resultScreen.classList.remove("versus-result");
   document.querySelector("#hud").classList.add("active");
+  drawLadderPortrait(playerHudPortrait, player.definition);
+  drawLadderPortrait(opponentHudPortrait, opponent.definition, { mirror: true });
   document.querySelector("#player-name").textContent = player.definition.name;
   document.querySelector("#opponent-name").textContent =
     `${opponent.definition.name}${wantBossAura ? " · BOSS" : ""}`;
@@ -1813,6 +1857,19 @@ function updateHealthDisplay() {
     opponentSuperBadge.classList.toggle("ready", opponentReady);
     if (touchSpecialButton) touchSpecialButton.classList.toggle("ready", playerReady);
   }
+
+  const syncHudPortraitFrame = (frame, combatant, isWinner) => {
+    if (!frame || !combatant) return;
+    const isKo = combatant.health <= 0;
+    const isHit = !isKo && (combatant.reactionTime > 0 || combatant.airborne);
+    const isSpecial = !isKo && !isHit && canUseSpecial(combatant);
+    frame.classList.toggle("is-ko", isKo);
+    frame.classList.toggle("is-hit", isHit);
+    frame.classList.toggle("is-special", isSpecial);
+    frame.classList.toggle("is-victory", Boolean(isWinner));
+  };
+  syncHudPortraitFrame(playerHudFrame, player, victory?.winner === player);
+  syncHudPortraitFrame(opponentHudFrame, opponent, victory?.winner === opponent);
 
   timerNode.textContent = Number.isFinite(elapsed) ? `${Math.ceil(elapsed)}` : "∞";
   const isTraining = typeof gameMode !== "undefined" && gameMode === "training";
@@ -3794,11 +3851,26 @@ function poseFighter(combatant, dt, opponentBody = null) {
   const motionZ = clamp(combatant.vx * combatant.facing * 0.04 + joints.torso.rotation.z * 0.5 + action * 0.2, -0.45, 0.45);
   for (const piece of combatant.clothing) {
     const { side: pieceSide, kind } = piece;
-    const strength = kind === "hair" ? 0.35 : kind === "tie" ? 0.55 : 1;
-    const baseX = kind === "scarf" ? -0.4 : 0;
-    const baseZ = kind === "coat" || kind === "scarf" ? pieceSide * 0.08 : 0;
+    const strength = kind === "hair" ? 0.35 : kind === "tie" ? 0.55 : kind === "coat" ? 0.65 : 1;
+    const legLift = kind === "coat"
+      ? Math.max(0, -(pieceSide < 0 ? joints.leftHip.rotation.x : joints.rightHip.rotation.x) - 0.25)
+      : 0;
+    const baseX = kind === "scarf" ? -0.4 : kind === "coat" ? -legLift * 0.45 : 0;
+    const baseZ = kind === "coat"
+      ? pieceSide * (0.09 + legLift * 0.42)
+      : kind === "scarf"
+        ? pieceSide * 0.08
+        : 0;
     const flutter = Math.sin(combatant.animationTime * 4 + pieceSide) * 0.025;
     springAccessory(piece, baseX - motionX * strength + flutter, baseZ - motionZ * strength + flutter, dt);
+  }
+  if (typeof setFighterHandPose === "function") {
+    const openHands = Boolean(
+      combatant.parryPose > 0 ||
+      (attack && attack.special && !combatant.prop?.visible) ||
+      (typeof victory !== "undefined" && victory?.winner === combatant)
+    );
+    setFighterHandPose(combatant, openHands ? "open" : "fist");
   }
   if (typeof setFighterExpression === "function") {
     const targetExpression = combatant.health <= 0
@@ -4881,6 +4953,20 @@ applyShakeEnabled(shakeEnabled, { persist: false });
 applyKeybindPreset(keybindPresetId, { persist: false });
 
 buildRoster();
+if (typeof onCharacterAssetsUpdated === "function") {
+  onCharacterAssetsUpdated(({ kind }) => {
+    if (kind === "portrait" || kind === "complete") {
+      refreshAllVisiblePortraits();
+    }
+    if (kind === "complete" && !matchActive && !victory && selectScreen && !selectScreen.classList.contains("hidden")) {
+      clearShowcaseFighters();
+      syncShowcaseFighters(0);
+    }
+  });
+}
+if (typeof preloadCharacterAssets === "function") {
+  preloadCharacterAssets();
+}
 applyLanguage(currentLang, { persist: false });
 updateTouchVisibility();
 animate();

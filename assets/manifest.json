@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "expressions": [
+    "neutral",
+    "attack",
+    "hit",
+    "victory",
+    "ko"
+  ],
+  "portraits": {
+    "meloni": "./assets/portraits/meloni.jpg",
+    "salvini": "./assets/portraits/salvini.jpg",
+    "tajani": "./assets/portraits/tajani.jpg",
+    "renzi": "./assets/portraits/renzi.jpg",
+    "calenda": "./assets/portraits/calenda.jpg",
+    "schlein": "./assets/portraits/schlein.jpg",
+    "conte": "./assets/portraits/conte.jpg",
+    "bonelli": "./assets/portraits/bonelli.jpg"
+  },
+  "faceAtlases": {
+    "meloni": "./assets/textures/faces/meloni-atlas.png",
+    "salvini": "./assets/textures/faces/salvini-atlas.png",
+    "tajani": "./assets/textures/faces/tajani-atlas.png",
+    "renzi": "./assets/textures/faces/renzi-atlas.png",
+    "calenda": "./assets/textures/faces/calenda-atlas.png",
+    "schlein": "./assets/textures/faces/schlein-atlas.png",
+    "conte": "./assets/textures/faces/conte-atlas.png",
+    "bonelli": "./assets/textures/faces/bonelli-atlas.png"
+  },
+  "materials": {
+    "suit-wool": {
+      "normal": "./assets/textures/materials/suit-wool-normal.png",
+      "roughness": "./assets/textures/materials/suit-wool-roughness.png",
+      "normalScale": 0.45,
+      "roughnessValue": 0.78
+    },
+    "blazer-crepe": {
+      "normal": "./assets/textures/materials/blazer-crepe-normal.png",
+      "roughness": "./assets/textures/materials/blazer-crepe-roughness.png",
+      "normalScale": 0.35,
+      "roughnessValue": 0.72
+    },
+    "felpa-fleece": {
+      "normal": "./assets/textures/materials/felpa-fleece-normal.png",
+      "roughness": "./assets/textures/materials/felpa-fleece-roughness.png",
+      "normalScale": 0.55,
+      "roughnessValue": 0.88
+    },
+    "corduroy": {
+      "normal": "./assets/textures/materials/corduroy-normal.png",
+      "roughness": "./assets/textures/materials/corduroy-roughness.png",
+      "normalScale": 0.75,
+      "roughnessValue": 0.84
+    },
+    "tie-silk": {
+      "normal": "./assets/textures/materials/tie-silk-normal.png",
+      "roughness": "./assets/textures/materials/tie-silk-roughness.png",
+      "normalScale": 0.42,
+      "roughnessValue": 0.38
+    },
+    "leather-shoe": {
+      "normal": "./assets/textures/materials/leather-shoe-normal.png",
+      "roughness": "./assets/textures/materials/leather-shoe-roughness.png",
+      "normalScale": 0.4,
+      "roughnessValue": 0.3
+    },
+    "hair-strands": {
+      "normal": "./assets/textures/materials/hair-strands-normal.png",
+      "roughness": "./assets/textures/materials/hair-strands-roughness.png",
+      "normalScale": 0.62,
+      "roughnessValue": 0.48
+    },
+    "skin-pores": {
+      "normal": "./assets/textures/materials/skin-pores-normal.png",
+      "roughness": "./assets/textures/materials/skin-pores-roughness.png",
+      "normalScale": 0.22,
+      "roughnessValue": 0.58
+    }
+  },
+  "models": {
+    "meloni": "./assets/models/meloni.json",
+    "salvini": "./assets/models/salvini.json",
+    "tajani": "./assets/models/tajani.json",
+    "renzi": "./assets/models/renzi.json",
+    "calenda": "./assets/models/calenda.json",
+    "schlein": "./assets/models/schlein.json",
+    "conte": "./assets/models/conte.json",
+    "bonelli": "./assets/models/bonelli.json"
+  }
+}
